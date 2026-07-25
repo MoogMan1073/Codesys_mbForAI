@@ -18,10 +18,16 @@ any corpus, converted whenever, by whatever version of the script:
                          every source HTML file, so one hit in markdown means
                          page chrome leaked into the corpus
   undecoded entities     &lt; in the corpus means an IEC operator got mangled -
-                         `<=` and `<>` are the most-searched strings we have
-  editorial comments     Paligo leaves "<!-- empty footer removed ... -->" behind
-  raw HTML tags          markup that survived the renderer
-  malformed emphasis     '****' - usually a bold span that closed twice
+                         `<=` and `<>` are the most-searched strings we have.
+                         Excludes pages whose source was authored double-encoded
+                         (`&amp;lt;`), where the help itself displays the entity
+  editorial comments     Paligo leaves "<!-- empty footer removed ... -->" behind.
+                         Code is exempt: some topics document XML
+  raw HTML tags          markup that survived the renderer. Angle-bracket
+                         placeholders (`<object>`, `<var>`, `<type>`) are this
+                         help's own convention and are reported, not failed
+  malformed emphasis     '****' - usually a bold span that closed twice. A row of
+                         asterisks (a console banner) is not that
   unbalanced fences      an odd number of ``` in a file swallows the rest of it
   missing provenance     every topic must still say where it came from
   near-empty topics      < 300 bytes; with the manifest, only those whose source
@@ -129,27 +135,44 @@ ENTITY_RE = re.compile(r"&(?:lt|gt|amp|quot|apos|nbsp|#\d+|#x[0-9a-fA-F]+);")
 
 COMMENT_RE = re.compile(r"<!--")
 
-# Tags that cannot plausibly occur in ST/IEC source text, so a match is leakage.
+# Structural tags, which are never words: a bare one of these in prose is leakage.
+# Tags that double as ordinary nouns are NOT here, because the CODESYS help writes
+# its placeholders the same way - "Dialog: '<object> Permissions'", "Access to
+# VAR_IN_OUT <var> forbidden", "Area <i>". Leaked markup of those carries
+# attributes or a closing slash, which ATTR_TAG_RE and CLOSE_TAG_RE catch anyway.
 HARD_TAGS = (
-    "div|span|table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col|ul|ol|li|dl|dt|dd|"
-    "section|article|figure|figcaption|img|br|hr|script|style|iframe|object|embed|svg|"
-    "nav|header|footer|form|input|button|select|option|textarea|h1|h2|h3|h4|h5|h6|"
-    "pre|blockquote|strong|code|main|body|html|meta|link"
+    "div|span|table|thead|tbody|tfoot|tr|td|th|colgroup|col|ul|ol|li|dl|dt|dd|"
+    "section|article|figure|figcaption|img|br|hr|script|style|iframe|svg|"
+    "nav|textarea|h1|h2|h3|h4|h5|h6|pre|blockquote|strong|body|html|meta"
 )
 HARD_TAG_RE = re.compile(rf"</?(?:{HARD_TAGS})(?:\s[^<>]*)?/?>", re.I)
 # Any tag carrying a quoted attribute, and any closing tag, whatever its name:
 # `<p class="x">` and `</p>` cannot be ST, even though a bare `<p>` might be.
 ATTR_TAG_RE = re.compile(r"<[a-zA-Z][\w:.-]*\s+[a-zA-Z-]+\s*=\s*[\"'][^\"']*[\"'][^<>]*>")
 CLOSE_TAG_RE = re.compile(r"</[a-zA-Z][\w:.-]*\s*>")
-# ... and the ambiguous bare ones, reported but not fatal: `x <a AND b>` is legal ST.
-SOFT_TAG_RE = re.compile(r"</?(?:a|b|i|p|em|u|s|sub|sup|tt|var|font|center)"
-                         r"(?:\s[^<>]*)?/?>", re.I)
+# ... and the ambiguous bare ones, reported but not fatal: `x <a AND b>` is legal
+# ST, and `<object>`, `<var>`, `<i>` are how this help writes its placeholders.
+SOFT_TAG_RE = re.compile(
+    r"</?(?:a|b|i|p|em|u|s|sub|sup|tt|var|font|center|object|embed|form|input|button|"
+    r"select|option|label|link|caption|code|main|header|footer)(?:\s[^<>]*)?/?>", re.I)
 # a link with a real href is unambiguous leakage whatever the tag
 ANCHOR_HREF_RE = re.compile(r"<a\s[^<>]*href\s*=", re.I)
 
 HARD_PATTERNS = (ANCHOR_HREF_RE, HARD_TAG_RE, ATTR_TAG_RE, CLOSE_TAG_RE)
 
 BAD_EMPHASIS_RE = re.compile(r"\*{4}")
+
+
+def is_asterisk_banner(line: str) -> bool:
+    """`***** CmContainers *****` - a console banner, not broken emphasis.
+
+    Broken emphasis from the renderer is always asterisks pressed against words
+    (`**a****b**`); a banner is mostly asterisks.
+    """
+    stripped = line.strip()
+    stars = stripped.count("*")
+    rest = len(stripped.replace(" ", "")) - stars
+    return stars >= 8 and stars >= 3 * rest
 
 #: `inline code`, which is content and not subject to the tag checks
 CODE_SPAN_RE = re.compile(r"(`+)[^`]*\1")
@@ -268,7 +291,9 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
         "so any hit means the content selector let chrome through.")
     entities = report.check(
         "entities", "Undecoded HTML entities", True,
-        "`&lt;=` instead of `<=` breaks the most-searched strings in the corpus.")
+        "`&lt;=` instead of `<=` breaks the most-searched strings in the corpus. "
+        "Only counted where the source page was *not* authored double-encoded - "
+        "see the note under this check.")
     comments = report.check(
         "comments", "Editorial HTML comments", True,
         "Paligo leaves `<!-- empty footer removed ... -->` in every page.")
@@ -276,9 +301,11 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
         "html_tags", "Raw HTML tags in markdown", True,
         "Markup that survived the renderer. Every hit is listed with file and line.")
     softtags = report.check(
-        "html_tags_ambiguous", "Possible HTML tags (ambiguous with ST syntax)", False,
-        "`<a ...>`-shaped text that could also be legal ST such as `x <a AND b>`. "
-        "Eyeball these; they are not counted as failures.")
+        "html_tags_ambiguous", "Tag-shaped text (placeholder or ST, not markup)", False,
+        "Grouped by what was matched. The help writes placeholders in angle brackets "
+        "(`Dialog: '<object> Permissions'`, `Access to VAR_IN_OUT <var> forbidden`) "
+        "and `x <a AND b>` is legal ST, so these are reported, not failed. Leaked "
+        "markup carries attributes or a closing slash and fails the check above.")
     emphasis = report.check(
         "emphasis", "Malformed emphasis (`****`)", True)
     fences = report.check(
@@ -304,6 +331,12 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
     # short topic is short because we dropped its content or because the source
     # topic is a section landing page with no body of its own
     near_empty: list[tuple[str, int]] = []
+    # (file, line, entity, text) - classified by classify_entities() once the
+    # manifest says whether the source page was authored double-encoded
+    entity_hits: list[tuple[str, int, str, str]] = []
+    # tag-shaped text -> where it occurred; grouped so 44 hits of the same
+    # placeholder read as one line instead of forty-four
+    soft_hits: dict[str, list[str]] = {}
 
     for path in files:
         rel = path.relative_to(corpus).as_posix()
@@ -346,12 +379,17 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
                 if needle in line:
                     canary.add(f"{rel}:{n}: {needle!r} in {line.strip()[:90]!r}")
             if ENTITY_RE.search(line):
-                entities.add(f"{rel}:{n}: {ENTITY_RE.search(line).group(0)!r} in "
-                             f"{line.strip()[:90]!r}")
-            if COMMENT_RE.search(line):
-                comments.add(f"{rel}:{n}: {line.strip()[:90]!r}")
-            if BAD_EMPHASIS_RE.search(line):
-                emphasis.add(f"{rel}:{n}: {line.strip()[:90]!r}")
+                entity_hits.append((rel, n, ENTITY_RE.search(line).group(0),
+                                    line.strip()[:90]))
+
+            # An HTML/XML comment or a row of asterisks inside code is content -
+            # the help documents XML, and one page quotes a CodeMeter log banner.
+            if in_fence is None:
+                prose_line = CODE_SPAN_RE.sub(" ", line)
+                if COMMENT_RE.search(prose_line):
+                    comments.add(f"{rel}:{n}: {line.strip()[:90]!r}")
+                if BAD_EMPHASIS_RE.search(prose_line) and not is_asterisk_banner(line):
+                    emphasis.add(f"{rel}:{n}: {line.strip()[:90]!r}")
 
             # Code legitimately contains '<', '>' and even HTML examples (the
             # web-visualization topics quote markup, and the CNC reference writes
@@ -365,14 +403,20 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
                 else:
                     sm = SOFT_TAG_RE.search(prose)
                     if sm:
-                        softtags.add(f"{rel}:{n}: {sm.group(0)!r} in "
-                                     f"{line.strip()[:90]!r}")
+                        soft_hits.setdefault(sm.group(0).lower(), []).append(
+                            f"{rel}:{n}")
+
+    for tag, places in sorted(soft_hits.items(), key=lambda kv: -len(kv[1])):
+        shown = ", ".join(places[:4])
+        more = f", … {len(places) - 4} more" if len(places) > 4 else ""
+        softtags.add(f"`{tag}` — {len(places)} occurrence(s): {shown}{more}")
 
     largest.sort(reverse=True)
     return {
         "files": len(files),
         "bytes": total_bytes,
         "near_empty": near_empty,
+        "entity_hits": entity_hits,
         "sections": sections,
         "versions": versions,
         "pipe_tables_md": pipe_tables,
@@ -472,6 +516,40 @@ def scan_manifest(manifest: dict | None, report: Report, corpus: Path) -> dict:
     }
 
 
+def classify_entities(report: Report, md_stats: dict, manifest: dict | None) -> int:
+    """Fill in the entity check, telling a decoding failure from a faithful copy.
+
+    The parser decodes entities, so `&lt;` can only reach the markdown when the
+    source was authored double-encoded (`&amp;lt;`) - which means the help page
+    itself displays "&lt;", and reproducing it is correct. The pages that do this
+    are the ones documenting XML escaping, and a compile message that quotes
+    "'&lt;Token&gt;'". The converter records which sources were double-encoded, so
+    those hits are reported rather than failed; a hit on any other page is the
+    real thing and still fails.
+    """
+    check = report.get("entities")
+    faithful_pages = set()
+    if manifest:
+        faithful_pages = {p.get("md") for p in manifest.get("pages", [])
+                          if p.get("double_encoded")}
+    faithful = 0
+    for rel, line_no, entity, text in md_stats.get("entity_hits", []):
+        if rel in faithful_pages:
+            faithful += 1
+            continue
+        check.add(f"{rel}:{line_no}: {entity!r} in {text!r}")
+    if faithful:
+        check.note = (f"{faithful} hit(s) are on pages whose source HTML is "
+                      f"double-encoded (`&amp;lt;`), so the help page itself displays "
+                      f"the entity and the corpus reproduces it correctly. Those are "
+                      f"not counted; the classification is per page, so eyeball them "
+                      f"if a page mixes both.")
+    elif not manifest and md_stats.get("entity_hits"):
+        check.note = ("no manifest, so these could not be checked against the source; "
+                      "a page that documents XML escaping will show up here.")
+    return faithful
+
+
 def classify_near_empty(report: Report, md_stats: dict, manifest: dict | None) -> int:
     """Fill in the near-empty check, telling dropped content from real stubs.
 
@@ -496,8 +574,8 @@ def classify_near_empty(report: Report, md_stats: dict, manifest: dict | None) -
         detail = f" (source topic had {src_chars} chars of text)" if src_chars else ""
         check.add(f"{rel}: {size} bytes{detail}")
     if stubs:
-        check.note = (f"{stubs} further topic(s) are short because the source topic is "
-                      f"a section landing page with no body of its own - nothing was "
+        check.note = (f"{stubs} topic(s) are short because the source topic is a "
+                      f"section landing page with no body of its own - nothing was "
                       f"dropped, so they are not listed.")
     elif not manifest and md_stats.get("near_empty"):
         check.note = ("no manifest, so these could not be checked against the source "
@@ -577,6 +655,13 @@ def build_report(corpus: Path, report: Report, md_stats: dict, mf_stats: dict,
     if failed:
         add("Fix order: coverage/lost tables first (missing content), then leakage "
             "(chrome, entities, tags), then formatting (fences, emphasis).")
+        add("")
+    # a check can be clean *because* hits were classified as legitimate; say so
+    # here, or the reasoning is invisible and the zero looks unexamined
+    quiet_notes = [c for c in report.checks if c.note and c.ok and not c.skipped]
+    if quiet_notes:
+        for c in quiet_notes:
+            add(f"- **{c.title}**: {c.note}")
         add("")
 
     # ---- 2. failures ------------------------------------------------------- #
@@ -760,6 +845,7 @@ def verify(corpus: Path, report_path: Path | None = None) -> tuple[int, Report, 
     manifest = load_manifest(corpus)
     mf_stats = scan_manifest(manifest, rep, corpus)
     md_stats["landing_pages"] = classify_near_empty(rep, md_stats, manifest)
+    md_stats["faithful_entities"] = classify_entities(rep, md_stats, manifest)
     text = build_report(corpus, rep, md_stats, mf_stats, manifest is not None)
     out = report_path or (corpus / REPORT_NAME)
     write_text(out, text)

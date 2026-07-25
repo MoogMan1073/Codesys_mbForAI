@@ -143,9 +143,9 @@ file and line:
 | Check | What a hit means |
 |---|---|
 | Page chrome leaked | The footer address, the slogan or a nav label reached the markdown — the content selector let chrome through. These strings are in *every* source page, so one hit is a real bug. |
-| Undecoded HTML entities | `&lt;=` instead of `<=`. Breaks the most-searched strings in the corpus. |
-| Editorial HTML comments | Paligo's `<!-- empty footer removed … -->` survived. |
-| Raw HTML tags | Markup the renderer did not handle. |
+| Undecoded HTML entities | `&lt;=` instead of `<=`. Breaks the most-searched strings in the corpus. Pages whose source is double-encoded are excluded — there the help itself displays the entity. |
+| Editorial HTML comments | Paligo's `<!-- empty footer removed … -->` survived. Code is exempt: several topics document XML. |
+| Raw HTML tags | Markup the renderer did not handle. Angle-bracket placeholders (`<object>`, `<var>`, `<type>`) are this help's own convention and are reported in section 3 instead. |
 | Malformed emphasis / unbalanced fences | Formatting damage; an unclosed ``` swallows the rest of a file. |
 | Missing provenance header | A topic cannot be cited. |
 | **Topics that lost a table** | The source HTML had more text-bearing `<table>`s than the markdown has pipe tables plus keyed blocks. **This is the one to care about most** — a lost reference table leaves plausible prose behind, so nothing else would catch it. Image-layout tables (`div.mediaobject`) are excluded; they are rendered as figures on purpose. |
@@ -218,6 +218,36 @@ Sending the whole thing by hand instead:
 ---
 
 ## Converter changes
+
+### From the full run (4084 pages)
+
+The run itself was clean where it counts: **4080 topics, 0 conversion errors, 0 lost
+tables, 0 unknown markup, 0 shrinkage, 9.7 MB in 39 seconds**, and the only 4 skips were
+`foss.html`, `general-terms.html`, `legal-notice.html` and `toc.html`. All four
+must-be-zero failures were **checks misfiring on genuine content**, so all four checks
+were made precise rather than relaxed:
+
+* **`<object>` ×44 — the help's placeholder convention.** "Dialog: `'<object>
+  Permissions'`" means the permissions dialog for the selected object, exactly like
+  `<type>`, `<name>` and `<Token>` elsewhere. Tags that double as ordinary nouns are now
+  reported, not failed — leaked markup of those carries attributes or a closing slash,
+  which is still fatal. The review entry is grouped by tag, so 44 hits read as one line.
+* **`&lt;` ×5 — faithful, not mangled.** The parser decodes entities, so an entity can
+  only reach the markdown when the *source* was authored double-encoded (`&amp;lt;`) —
+  meaning the help page itself displays `&lt;`, and reproducing it is correct. The pages
+  are the ones documenting XML escaping ("Lesser than: `&lt;`") and a compile message
+  quoting `'&lt;Token&gt;'`. The converter now records which sources were double-encoded
+  and the verifier only fails hits that cannot be explained that way.
+* **`<!--` ×5 — XML examples.** Every hit was inside a code block or an inline code span
+  on a page documenting XML. Paligo's own editorial comment never appears in code, so
+  code is now exempt — the same exemption the tag check already had.
+* **`****` ×1 — a console banner.** `**** CmContainers ****` from a quoted CodeMeter log.
+  Broken emphasis is asterisks pressed against words; a banner is mostly asterisks.
+
+Two smaller things the full run exposed: one page's `keywords` meta is
+`searchresult_toplevel`, which was being recorded as a product version (it is now
+ignored unless it looks like one), and eight reused-publication pages named
+`1064796-1858041-…` each became their own "area" (they now share `(other)`).
 
 ### From the second sample round (219 pages, all nine reference areas)
 
@@ -327,7 +357,7 @@ python -m pip install pytest
 python -m pytest
 ```
 
-195 tests, all offline, ~2 seconds. They cover:
+205 tests, all offline, ~2 seconds. They cover:
 
 * **invariants** — operators verbatim, no entities, no chrome, provenance present,
   library links keyed to their library, code fences balanced, admonitions intact;
@@ -393,14 +423,13 @@ Committed here: the three scripts, the fixtures, the tests, two example outputs.
 
 Stated plainly, because a documented limitation is cheap and a silent one is not:
 
-* **The renderer has been exercised on the fixtures and on 233 real pages** across all
-  nine reference areas — the compile-error catalogue (`_cds_error_c####`, one page per
-  code), the ST reference, the `REAL_TO_*` matrix, SFC implicit variables, task
-  configuration, the implicit check POUs, data types and attribute pragmas. That is
-  still 233 of ~4,000, and the areas were sampled 25 pages deep, so the long tail is
-  unseen. This stays by design — I would rather report an unknown construct than guess at
-  it — so expect the full run to surface more in the report's section 3. That mechanism
-  has now paid for itself twice: it is what found the MathML.
+* **The whole help has now been converted** — 4080 topics, no conversion errors, no lost
+  tables, nothing the renderer failed to recognise. What has *not* happened is a reading
+  of 4080 topics: the checks say no content went missing and no markup leaked, and I have
+  read a few hundred pages closely, but a rendering that is wrong in a way no check
+  models would still be sitting there. The most likely place is a table whose shape the
+  heuristic calls wrongly — it converts, it just reads badly. `rg` a few of your own
+  questions against the corpus; that is the test the checks cannot run.
 * **Windows behaviour is untested by me.** The long-path and console-encoding defences
   are written from the failure modes, not from a failing run; their *decisions* are unit
   tested, their platform behaviour is not. Your sample run reported no path-length
