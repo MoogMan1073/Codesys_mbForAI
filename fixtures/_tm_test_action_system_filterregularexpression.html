@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<!-- FIXTURE NOTE (dropped by the converter, like every other HTML comment):
+     structural reconstruction of the Test Manager "Action: FilterRegularExpression"
+     topic, built from the converted markdown in examples/. Overwrite it with the
+     real help page of the same name. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="keywords" content="V5.1.0.0">
+<title>Action: FilterRegularExpression</title>
+<link rel="stylesheet" href="../css/paligo.css">
+</head>
+<body>
+<a class="sr-only sr-only-focusable" href="#content-wrapper">Skip to main content</a>
+<nav class="navbar navbar-default">
+  <button type="button" class="navbar-toggle collapsed" aria-label="Toggle navigation">
+    <span class="sr-only">Toggle navigation</span>
+  </button>
+</nav>
+<div class="container-fluid">
+<ul class="breadcrumb">
+  <li><a href="../index.html">CODESYS Offline Help</a></li>
+  <li><a href="../engineering.html">Engineering</a></li>
+  <li><a href="../pde.html">PDE</a></li>
+  <li><a href="_tm_start.html">CODESYS Test Manager</a></li>
+  <li><a href="_tm_reference.html">Reference, Test Script Programming</a></li>
+  <li><a href="_tm_test_driver.html">Test Driver</a></li>
+  <li><a href="_tm_test_driver_system.html">Test Driver: System</a></li>
+  <li class="active">Action: FilterRegularExpression</li>
+</ul>
+<!-- empty footer removed from here -->
+<article id="content-wrapper">
+<div class="topic-content">
+<section class="section" id="_tm_test_action_system_filterregularexpression"
+         data-permalink="testmanager/_tm_test_action_system_filterregularexpression.html">
+  <div class="titlepage"><div><div><h1 class="title">Action: FilterRegularExpression</h1></div></div></div>
+
+  <p><strong>Function</strong>: The action uses regular expressions to process
+  strings.</p>
+  <p><strong>Call</strong>: <span class="guilabel">System</span> test driver</p>
+
+  <section class="section" id="config">
+    <div class="titlepage"><div><div><h2 class="title">Tab: Configuration</h2></div></div></div>
+
+    <div class="informaltable">
+    <div class="table-responsive-contents">
+    <table class="table">
+      <colgroup><col style="width: 30%"><col style="width: 70%"></colgroup>
+      <tbody>
+        <tr>
+          <td><p><span class="guilabel">Input string</span></p></td>
+          <td><p>String in which a specific pattern (substring) is searched for</p></td>
+        </tr>
+        <tr>
+          <td><p><span class="guilabel">Regular Expression</span></p></td>
+          <td><p>Regular expression which defines the search pattern</p></td>
+        </tr>
+        <tr>
+          <td><p><span class="guilabel">Output Parameters</span></p></td>
+          <td>
+            <p>Parameter where the found substrings are saved</p>
+            <p>The parameter name is specified without quotation marks.</p>
+            <p>Example: <code class="literal">{RegExResult}</code></p>
+            <p>If <span class="guilabel">Check for match</span> option is enabled, then
+            the entry is optional. In all other cases, an outbound parameter has to be
+            specified.</p>
+          </td>
+        </tr>
+        <tr>
+          <td><p><span class="guilabel">Output options</span></p></td>
+          <td><p>If no match is found when the action is executed, then the action
+          fails. If a match is found, then the next behavior depends on the selected
+          option.</p></td>
+        </tr>
+        <tr>
+          <td><p><span class="guilabel">Check for match</span></p></td>
+          <td><p>When an output parameter is configured, it gets the value
+          <code class="literal">TRUE</code>. The action returns successfully.</p></td>
+        </tr>
+        <tr>
+          <td><p><span class="guilabel">Find first match</span></p></td>
+          <td><p>The string of the first match is written to the output parameter. The
+          action returns successfully.</p></td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    </div>
+  </section>
+
+  <section class="section" id="params">
+    <div class="titlepage"><div><div><h3 class="title">Tab: Parameters</h3></div></div></div>
+
+    <p>The parameters defined on the <span class="guilabel">Parameters</span> tab are
+    used to exchange values between test script variables and parameters of test
+    actions. Parameters can be used as placeholders on the
+    <span class="guilabel">Configuration</span> tab. For this, the name of the parameter
+    is set in braces in the configuration dialog. Example:
+    <code class="literal">{name}</code>.</p>
+
+    <div class="tip">
+      <h6 class="title">Tip</h6>
+      <p>Variables defined globally in the script (with the prefix
+      <code class="literal">$GLOBALS.</code>) can be used directly in the test action.
+      It is not necessary to use input parameters for passing. Using output parameters
+      is necessary for writing global variables.</p>
+    </div>
+
+    <p><strong>Input parameters</strong>: When executing the test action, the values of
+    the test script variables are passed to the input parameters of the test action and
+    can be used in the configuration of the test action.</p>
+
+    <div class="informaltable">
+    <div class="table-responsive-contents">
+    <table class="table">
+      <tbody>
+        <tr>
+          <td><p><span class="guilabel">Name</span></p></td>
+          <td>
+            <p>Name of the input/output parameter</p>
+            <p>This name is defined in addition to the variable name to identify the
+            origin of the parameter when it is passed to another script. During the test
+            run, this name is displayed as the <span class="guilabel">Outer name</span>
+            on the <span class="guilabel">Variables (scope #&lt;n&gt;)</span> tab in the
+            <span class="guilabel">Test progress</span> window.</p>
+          </td>
+        </tr>
+        <tr>
+          <td><p><span class="guilabel">Variable</span></p></td>
+          <td>
+            <p>Name of the test script variable</p>
+            <p>Example: <code class="literal">TS_CaseA_Result</code></p>
+          </td>
+        </tr>
+        <tr>
+          <td><p><span class="guilabel">Move Up</span></p></td>
+          <td><p>Moves the selected variable one line up</p></td>
+        </tr>
+        <tr>
+          <td><p><span class="guilabel">Remove</span></p></td>
+          <td><p>Removes the selected variable from the list</p></td>
+        </tr>
+      </tbody>
+    </table>
+    </div>
+    </div>
+  </section>
+</section>
+</div>
+</article>
+
+<footer class="footer">
+  <div class="footer-content">
+    <p>CODESYS GmbH, Memminger Stra&#223;e 151, 87439 Kempten, Germany</p>
+    <p>We software Automation.</p>
+  </div>
+</footer>
+</div>
+</body>
+</html>

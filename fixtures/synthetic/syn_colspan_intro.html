@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<!-- synthetic fixture: a table with a full-width colspan intro row above the data
+     rows, the shape the compile-message catalogue uses.
+     Invariant under test: the intro row survives as prose, not as a one-column
+     table row, and the data rows keep their columns. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="keywords" content="V3.5.20.0">
+<title>Compile Errors C0030 - C0035</title>
+</head>
+<body>
+<a class="sr-only" href="#content-wrapper">Skip to main content</a>
+<nav class="navbar"><button aria-label="Toggle navigation">Toggle navigation</button></nav>
+<ul class="breadcrumb">
+  <li><a href="../index.html">CODESYS Offline Help</a></li>
+  <li><a href="_cds_errors.html">Compile Errors and Warnings</a></li>
+  <li class="active">Compile Errors C0030 - C0035</li>
+</ul>
+<!-- empty footer removed from here -->
+<article id="content-wrapper">
+<div class="topic-content">
+<section class="section" data-permalink="errors/syn_colspan_intro.html">
+  <div class="titlepage"><div><div><h1 class="title">Compile Errors C0030 - C0035</h1></div></div></div>
+
+  <div class="table">
+  <div class="table-title"><span class="formal-title">Type mismatch messages</span></div>
+  <div class="table-responsive-contents">
+  <table class="table table-bordered">
+    <thead>
+      <tr>
+        <th>Message</th>
+        <th>Description</th>
+        <th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td colspan="3">
+          <p>The following messages are emitted by the type checker. The placeholders
+          <code class="literal">&lt;type&gt;</code> and
+          <code class="literal">&lt;name&gt;</code> are replaced with the offending
+          declaration.</p>
+        </td>
+      </tr>
+      <tr>
+        <td><code class="literal">C0030</code></td>
+        <td>Incompatible types: Cannot convert <code class="literal">&lt;type&gt;</code>
+        to <code class="literal">&lt;type&gt;</code></td>
+        <td>Insert an explicit conversion, for example
+        <code class="literal">REAL_TO_INT</code></td>
+      </tr>
+      <tr>
+        <td><code class="literal">C0032</code></td>
+        <td>Cannot convert type <code class="literal">&lt;type&gt;</code> to type
+        <code class="literal">&lt;type&gt;</code>: possible loss of information</td>
+        <td>Use a wider target type, or accept the truncation explicitly</td>
+      </tr>
+      <tr>
+        <td><code class="literal">C0035</code></td>
+        <td>Program name, function or function block instance expected instead of
+        <code class="literal">&lt;name&gt;</code></td>
+        <td>Check the call: the identifier is not callable</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  </div>
+</section>
+</div>
+</article>
+<footer class="footer"><div class="footer-content">
+  <p>CODESYS GmbH, Memminger Stra&#223;e 151, 87439 Kempten, Germany</p>
+  <p>We software Automation.</p>
+</div></footer>
+</body>
+</html>

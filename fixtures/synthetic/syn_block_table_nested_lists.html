@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<!-- synthetic fixture: header-row table whose cells hold block content (several
+     paragraphs, nested bullet lists).
+     Invariant under test: this must NOT become a pipe table - it has to render as
+     one keyed block per row so `rg -A6 CheckBounds` still returns the whole entry. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="keywords" content="V3.5.20.0">
+<title>Implicit Check POUs</title>
+</head>
+<body>
+<a class="sr-only" href="#content-wrapper">Skip to main content</a>
+<nav class="navbar"><button aria-label="Toggle navigation">Toggle navigation</button></nav>
+<ul class="breadcrumb">
+  <li><a href="../index.html">CODESYS Offline Help</a></li>
+  <li><a href="_cds_programming.html">Programming</a></li>
+  <li class="active">Implicit Check POUs</li>
+</ul>
+<!-- empty footer removed from here -->
+<article id="content-wrapper">
+<div class="topic-content">
+<section class="section" data-permalink="programming/syn_block_table_nested_lists.html">
+  <div class="titlepage"><div><div><h1 class="title">Implicit Check POUs</h1></div></div></div>
+
+  <p>The compiler inserts calls to these POUs when the corresponding check is
+  activated for the application.</p>
+
+  <div class="informaltable">
+  <div class="table-responsive-contents">
+  <table class="table table-bordered">
+    <thead>
+      <tr>
+        <th>POU</th>
+        <th>Purpose</th>
+        <th>Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><p><code class="literal">CheckBounds</code></p></td>
+        <td>
+          <p>Called before every array access to keep the index inside the declared
+          range.</p>
+          <p>Typical implementation:</p>
+          <div class="itemizedlist">
+            <ul class="itemizedlist">
+              <li class="listitem"><p>if <code class="literal">index &lt; lower</code>,
+                return <code class="literal">lower</code></p></li>
+              <li class="listitem"><p>if <code class="literal">index &gt; upper</code>,
+                return <code class="literal">upper</code></p></li>
+              <li class="listitem"><p>otherwise return
+                <code class="literal">index</code> unchanged</p></li>
+            </ul>
+          </div>
+        </td>
+        <td>
+          <p>The return value replaces the index, so a faulty implementation silently
+          moves the access.</p>
+        </td>
+      </tr>
+      <tr>
+        <td><p><code class="literal">CheckDivInt</code></p></td>
+        <td>
+          <p>Called before every integer division.</p>
+          <div class="itemizedlist">
+            <ul class="itemizedlist">
+              <li class="listitem"><p>Return <code class="literal">1</code> when the
+                divisor is <code class="literal">0</code>.</p></li>
+              <li class="listitem"><p>There are separate POUs for
+                <code class="literal">DINT</code>, <code class="literal">LINT</code> and
+                <code class="literal">REAL</code>.</p></li>
+            </ul>
+          </div>
+        </td>
+        <td><p>Without it a division by zero raises an exception on most targets.</p></td>
+      </tr>
+      <tr>
+        <td><p><code class="literal">CheckRangeSigned</code></p></td>
+        <td>
+          <p>Called on assignment to a subrange type.</p>
+          <p>The generated call passes the value together with the declared bounds, and
+          the return value is what actually gets assigned:</p>
+          <div class="itemizedlist">
+            <ul class="itemizedlist">
+              <li class="listitem"><p><code class="literal">value &lt;= upper</code> and
+                <code class="literal">value &gt;= lower</code> - assign unchanged</p></li>
+              <li class="listitem"><p>otherwise - clamp, or report the violation</p></li>
+            </ul>
+          </div>
+        </td>
+        <td><p>Applies to signed subranges only; unsigned ones call
+        <code class="literal">CheckRangeUnsigned</code>.</p></td>
+      </tr>
+      <tr>
+        <td><p><code class="literal">CheckPointer</code></p></td>
+        <td>
+          <p>Called before every pointer dereference.</p>
+          <div class="itemizedlist">
+            <ul class="itemizedlist">
+              <li class="listitem"><p>Check for <code class="literal">0</code>.</p></li>
+              <li class="listitem"><p>Check alignment and the address range of the
+                target.</p></li>
+            </ul>
+          </div>
+        </td>
+        <td><p>Runs on every dereference, so keep it short.</p></td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  </div>
+</section>
+</div>
+</article>
+<footer class="footer"><div class="footer-content">
+  <p>CODESYS GmbH, Memminger Stra&#223;e 151, 87439 Kempten, Germany</p>
+  <p>We software Automation.</p>
+</div></footer>
+</body>
+</html>

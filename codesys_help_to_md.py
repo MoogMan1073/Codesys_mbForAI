@@ -33,31 +33,164 @@ Design notes
   with no href. The library name is preserved (`[name](lib:X/path)`) because
   which library a symbol lives in is exactly the fact we need.
 
+* **Unknown markup is loud, not silent.** The help is ~10k pages and this
+  renderer has been exercised on a handful. Any element the renderer has no rule
+  for is recorded in the run manifest (with the files it appeared in), and any
+  element whose content vanished is recorded as a *drop*. `verify_corpus.py`
+  turns those records into a section of CONVERSION_REPORT.md, so a page template
+  we have never seen shows up as a report line instead of as missing text.
+
+Output
+------
+Alongside the markdown corpus this writes:
+
+    _INDEX.md                   one greppable line per topic
+    _conversion_manifest.json   machine-readable record of the run, consumed by
+                                verify_corpus.py (coverage, skip reasons,
+                                per-file table counts, errors, unknown markup)
+
 Usage
 -----
     python3 codesys_help_to_md.py SRC_HTML_DIR DST_MD_DIR [options]
 
       --table-mode {auto,pipe,blocks}   default: auto
       --keep-images                     emit ![alt](path) (default: caption only)
+      --only GLOB                       convert matching paths only
+      --sample N                        convert ~N topics spread across sections
       --quiet
+
+Most of the time you want `run_conversion.py`, which preflights the input,
+runs this, and then runs the verifier.
 
 Requires: beautifulsoup4, lxml.
 """
 from __future__ import annotations
 
 import argparse
+import errno
+import fnmatch
+import json
 import os
 import re
 import sys
-from pathlib import Path
+import time
+import traceback
+from pathlib import Path, PurePosixPath
 
-from bs4 import BeautifulSoup, NavigableString, Tag
-from bs4.element import CData, Comment, Declaration, Doctype, ProcessingInstruction
+try:
+    from bs4 import BeautifulSoup, NavigableString, Tag
+    from bs4.element import CData, Comment, Declaration, Doctype, ProcessingInstruction
+except ModuleNotFoundError as _exc:  # pragma: no cover - environment problem, not logic
+    raise SystemExit(
+        f"error: missing dependency '{_exc.name}'\n"
+        f"install it with:\n"
+        f"    {Path(sys.executable).name} -m pip install beautifulsoup4 lxml"
+    )
+
+MANIFEST_NAME = "_conversion_manifest.json"
+INDEX_NAME = "_INDEX.md"
+MANIFEST_SCHEMA = 1
 
 # NavigableString subclasses that carry markup, not prose. Paligo leaves editorial
 # comments ("empty footer removed from here") in every page, so these must be
 # dropped explicitly - .string on them yields their text like any other node.
 NON_PROSE = (Comment, Doctype, CData, ProcessingInstruction, Declaration)
+
+
+# --------------------------------------------------------------------------- #
+# platform-safe I/O
+#
+# CODESYS is Windows-only, so this runs on Windows: never rely on the platform
+# default encoding (cp1252 there - the help is full of  , >, - and friends), and
+# route file access through the \\?\ prefix so the deep Paligo hierarchy does not
+# hit the 260-character MAX_PATH limit.
+# --------------------------------------------------------------------------- #
+
+WINDOWS = os.name == "nt"
+
+#: errno / winerror values that mean "path or filename too long"
+_LONG_PATH_ERRNOS = {errno.ENAMETOOLONG}
+_LONG_PATH_WINERRORS = {3, 206}  # ERROR_PATH_NOT_FOUND, ERROR_FILENAME_EXCED_RANGE
+
+LONG_PATH_ADVICE = (
+    "Windows' 260-character path limit was hit. Fixes, cheapest first:\n"
+    "  1. Choose a short output directory, e.g.  -o C:\\cds\\md\n"
+    "  2. Enable long paths (admin PowerShell, then reboot):\n"
+    "     New-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\FileSystem' "
+    "-Name LongPathsEnabled -Value 1 -PropertyType DWORD -Force"
+)
+
+
+def is_long_path_error(exc: BaseException) -> bool:
+    if not isinstance(exc, OSError):
+        return False
+    if exc.errno in _LONG_PATH_ERRNOS:
+        return True
+    return getattr(exc, "winerror", None) in _LONG_PATH_WINERRORS
+
+
+def fs(path: Path) -> str:
+    """Filesystem string for `path`, long-path-safe on Windows."""
+    if not WINDOWS:
+        return str(path)
+    raw = os.path.abspath(str(path))
+    if raw.startswith("\\\\?\\"):
+        return raw
+    if raw.startswith("\\\\"):  # UNC share
+        return "\\\\?\\UNC\\" + raw[2:]
+    return "\\\\?\\" + raw
+
+
+def read_html(path: Path) -> str:
+    """Read a help page. utf-8 first, then whatever the page declares."""
+    with open(fs(path), "rb") as fh:
+        data = fh.read()
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        m = re.search(rb"charset=[\"']?([\w-]+)", data[:4096], re.I)
+        enc = m.group(1).decode("ascii", "replace") if m else "cp1252"
+        try:
+            return data.decode(enc, errors="replace")
+        except LookupError:
+            return data.decode("utf-8", errors="replace")
+
+
+def write_text(path: Path, text: str) -> None:
+    """Write utf-8 with LF endings, whatever the platform default is."""
+    os.makedirs(fs(path.parent), exist_ok=True)
+    with open(fs(path), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+
+
+def enable_utf8_console() -> None:
+    """Best-effort: stop a '>' in a progress line from killing a 15-minute run."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
+        except Exception:  # pragma: no cover - old Python / odd stream
+            pass
+
+
+def emit(msg: str = "", stream=None) -> None:
+    """print() that cannot raise UnicodeEncodeError on a cp437 console."""
+    stream = stream or sys.stdout
+    try:
+        stream.write(msg + "\n")
+        stream.flush()
+    except UnicodeEncodeError:
+        enc = getattr(stream, "encoding", None) or "ascii"
+        safe = msg.encode(enc, "replace").decode(enc, "replace")
+        try:
+            stream.write(safe + "\n")
+            stream.flush()
+        except Exception:  # pragma: no cover
+            pass
+    except Exception:  # pragma: no cover - closed stream
+        pass
+
 
 # --------------------------------------------------------------------------- #
 # helpers
@@ -65,11 +198,36 @@ NON_PROSE = (Comment, Doctype, CData, ProcessingInstruction, Declaration)
 
 ADMONITIONS = ("note", "tip", "warning", "caution", "important", "attention")
 
+# The provenance header separators. Defined here so the renderer, the tests and
+# the verifier cannot drift apart - and note that they are non-ASCII on purpose:
+# they are the reason every write in this file is explicitly utf-8.
+CRUMB_SEP = " › "   # ' > '
+META_SEP = " · "    # ' . '
+
 # wrappers that carry no content of their own
 DROP_CLASSES = {
     "section-toc", "section-toc-title", "glossary-definitions", "footer-content",
     "table-responsive-break", "formal-label", "titlepage-empty",
 }
+
+# Tags the renderer has an explicit rule for (block or inline). Anything else is
+# rendered generically *and reported*, so an unseen page template is visible in
+# the report instead of quietly losing its structure.
+KNOWN_TAGS = {
+    # block
+    "html", "body", "main", "article", "section", "div", "p", "ul", "ol", "li",
+    "pre", "table", "thead", "tbody", "tfoot", "tr", "td", "th", "caption",
+    "figure", "figcaption", "img", "blockquote", "dl", "dt", "dd",
+    "h1", "h2", "h3", "h4", "h5", "h6", "colgroup", "col", "script", "style", "hr",
+    # inline
+    "a", "span", "code", "literal", "command", "varname", "parameter", "filename",
+    "strong", "b", "em", "i", "sub", "sup", "br", "tt", "u", "s", "small", "big",
+    "abbr", "acronym", "cite", "q", "kbd", "samp", "var", "mark", "time", "wbr",
+    "font", "center", "nobr", "label", "bdi", "bdo", "ins", "del", "ruby", "rt",
+}
+
+#: below this many characters an unrendered element is not worth reporting
+AUDIT_MIN_CHARS = 15
 
 
 def classes(node) -> set:
@@ -99,6 +257,8 @@ def href_to_md(href: str) -> str:
     base, _, frag = href.partition("#")
     if base.endswith(".html"):
         base = base[:-5] + ".md"
+    elif base.endswith(".htm"):
+        base = base[:-4] + ".md"
     return base + ("#" + frag if frag else "")
 
 
@@ -181,11 +341,58 @@ def inline_of(node) -> str:
 # --------------------------------------------------------------------------- #
 
 class Ctx:
+    """Renderer options plus the bookkeeping the manifest is built from."""
+
     def __init__(self, table_mode="auto", keep_images=False):
         self.table_mode = table_mode
         self.keep_images = keep_images
+        # corpus totals
         self.pipe_tables = 0
         self.block_tables = 0
+        self.deflists = 0
+        # markup we have no rule for: descr -> {count, kind, files[]}
+        self.unhandled: dict[str, dict] = {}
+        # per page
+        self.file = ""
+        self.page_pipe_tables = 0
+        self.page_block_tables = 0
+        #: ids of elements the audit has already seen, so a parent can tell
+        #: "my child reported this" from "my rule dropped the whole subtree"
+        self.audited: set[int] = set()
+
+    def start_page(self, rel: str) -> None:
+        self.file = rel
+        self.page_pipe_tables = 0
+        self.page_block_tables = 0
+        self.audited.clear()
+
+    def count_table(self, pipe: bool) -> None:
+        if pipe:
+            self.pipe_tables += 1
+            self.page_pipe_tables += 1
+        else:
+            self.block_tables += 1
+            self.page_block_tables += 1
+
+    def note_unhandled(self, descr: str, kind: str, sample: str = "") -> None:
+        rec = self.unhandled.setdefault(
+            descr, {"count": 0, "kind": kind, "files": [], "sample": ""}
+        )
+        rec["count"] += 1
+        if kind == "dropped":  # a drop outranks a generic render
+            rec["kind"] = "dropped"
+        if self.file and self.file not in rec["files"] and len(rec["files"]) < 6:
+            rec["files"].append(self.file)
+        if sample and not rec["sample"]:
+            rec["sample"] = sample[:160]
+
+
+def describe(node: Tag) -> str:
+    cls = sorted(classes(node))
+    label = f"<{node.name}"
+    if cls:
+        label += " class=" + ".".join(cls[:3])
+    return label + ">"
 
 
 def heading_of(titlepage: Tag) -> str:
@@ -200,7 +407,16 @@ def heading_of(titlepage: Tag) -> str:
     return "#" * level + " " + text
 
 
-def render_list(node: Tag, ctx: Ctx, ordered: bool, depth: int = 0) -> str:
+def render_list(node: Tag, ctx: Ctx, ordered: bool) -> str:
+    """Render a <ul>/<ol>.
+
+    Nested lists are *not* indented here. An outer item indents its own
+    continuation lines by two spaces, and a nested list is one of those
+    continuation lines, so the nesting indent accumulates on its own. Adding a
+    depth-based pad on top of that (which is easy to reach for, since Paligo
+    wraps nested lists in <div class="itemizedlist">) pushes the third level out
+    to eight spaces, where markdown reads it as a code block.
+    """
     lines = []
     idx = 0
     for li in node.find_all("li", recursive=False):
@@ -209,12 +425,35 @@ def render_list(node: Tag, ctx: Ctx, ordered: bool, depth: int = 0) -> str:
         if not body.strip():
             continue
         marker = f"{idx}. " if ordered else "- "
-        pad = "  " * depth
         chunks = body.strip("\n").split("\n")
-        lines.append(pad + marker + chunks[0])
+        lines.append(marker + chunks[0])
         for extra in chunks[1:]:
-            lines.append((pad + "  " + extra) if extra.strip() else "")
+            lines.append(("  " + extra) if extra.strip() else "")
     return "\n".join(lines)
+
+
+def render_deflist(node: Tag, ctx: Ctx) -> str:
+    """<dl><dt>term</dt><dd>definition</dd> -> the same keyed shape as a block table."""
+    entries, current = [], []
+    for child in node.children:
+        if not isinstance(child, Tag):
+            continue
+        if child.name == "dt":
+            if current:
+                entries.append(blank_join(current))
+                current = []
+            term = inline_of(child)
+            if term:
+                current.append(term if term.startswith("**") else f"**{term}**")
+        elif child.name == "dd":
+            body = render_children(child, ctx)
+            if body.strip():
+                current.append(body)
+    if current:
+        entries.append(blank_join(current))
+    if entries:
+        ctx.deflists += 1
+    return blank_join(entries)
 
 
 def cell_blocks(td: Tag, ctx: Ctx) -> str:
@@ -222,20 +461,25 @@ def cell_blocks(td: Tag, ctx: Ctx) -> str:
 
 
 def cell_is_simple(td: Tag) -> bool:
-    """True when the cell holds at most one paragraph of inline content."""
+    """True when the cell holds at most one paragraph of inline content.
+
+    Only *block* children count. A cell like
+
+        <td>Cannot convert <code>&lt;type&gt;</code> to <code>&lt;type&gt;</code></td>
+
+    is one paragraph split across four nodes, not four blocks - counting the text
+    runs would push most of the compile-message catalogue out of pipe tables.
+    """
     blocks = 0
     for child in td.children:
-        if isinstance(child, NavigableString):
-            if child.strip():
-                blocks += 1
-            continue
         if not isinstance(child, Tag):
-            continue
-        if child.name in ("ul", "ol", "pre", "table", "figure"):
+            continue                                   # bare text is inline content
+        if child.name in ("ul", "ol", "pre", "table", "figure", "dl"):
             return False
         if child.name == "div":
             if classes(child) & {"itemizedlist", "orderedlist", "table", "informaltable",
-                                 "mediaobject", "programlisting"} or child.find(("ul", "ol", "pre", "table")):
+                                 "mediaobject", "programlisting", "variablelist"} \
+                    or child.find(("ul", "ol", "pre", "table", "dl")):
                 return False
             blocks += 1
         elif child.name == "p":
@@ -247,14 +491,14 @@ def cell_is_simple(td: Tag) -> bool:
 
 def table_rows(table: Tag):
     """Yield (is_header, [<td|th>, ...]) in document order."""
-    for section in (table.find("thead"), table.find("tbody"), table):
+    for section in (table.find("thead"), table.find("tbody"), table.find("tfoot"), table):
         if section is None:
             continue
         for tr in section.find_all("tr", recursive=False):
             cells = tr.find_all(("td", "th"), recursive=False)
             if cells:
                 yield (tr.find_parent("thead") is not None), cells
-        if section.name in ("thead", "tbody"):
+        if section.name in ("thead", "tbody", "tfoot"):
             continue
         break
 
@@ -263,6 +507,11 @@ def render_table(table: Tag, ctx: Ctx, caption: str = "") -> str:
     rows = list(table_rows(table))
     if not rows:
         return ""
+
+    if not caption:  # <caption> is rare in Paligo output but must not vanish
+        cap = table.find("caption", recursive=False)
+        if cap is not None:
+            caption = inline_of(cap)
 
     headers = [inline_of(c) for is_h, cells in rows if is_h for c in cells]
     body = [cells for is_h, cells in rows if not is_h]
@@ -281,13 +530,13 @@ def render_table(table: Tag, ctx: Ctx, caption: str = "") -> str:
 
     # a row of one cell that spans the table is an intro/aside, not data
     def is_full_width(cells):
-        return len(cells) == 1 and sum(int(c.get("colspan", 1)) for c in cells) > 1
+        return len(cells) == 1 and sum(int(c.get("colspan", 1) or 1) for c in cells) > 1
 
     bare = caption.strip().strip("*").strip() if caption else ""
     head_md = [f"**{bare}**"] if bare else []
 
     if use_pipe:
-        ctx.pipe_tables += 1
+        ctx.count_table(pipe=True)
         width = max([len(headers)] + [len(cells) for cells in body if not is_full_width(cells)]
                     or [1])
         head = (headers + [""] * width)[:width]
@@ -302,7 +551,7 @@ def render_table(table: Tag, ctx: Ctx, caption: str = "") -> str:
                 "|" + "|".join(["---"] * width) + "|", *rows_md]
         return blank_join(head_md + notes + ["\n".join(grid)])
 
-    ctx.block_tables += 1
+    ctx.count_table(pipe=False)
     entries = []
     for cells in body:
         if is_full_width(cells):
@@ -363,6 +612,63 @@ def render_figure(node: Tag, ctx: Ctx) -> str:
 
 
 def render_node(node, ctx: Ctx) -> str:
+    """Render one node, then audit the result for silently lost content."""
+    out = _render_node(node, ctx)
+    if isinstance(node, Tag):
+        _audit(node, out, ctx)
+    return out
+
+
+def _audit(node: Tag, out: str, ctx: Ctx) -> None:
+    """Record markup we have no rule for, and markup whose content vanished.
+
+    Called on every element. Two things get recorded:
+
+      * an element whose tag is not in KNOWN_TAGS - we rendered it generically,
+        so its structure (if it had any) is gone;
+      * an element that produced no markdown at all although it carried real
+        text - content was dropped.
+
+    Deliberate drops (script/style/chrome classes) are not reported.
+    """
+    name = node.name
+    cls = classes(node)
+    if name in ("script", "style", "colgroup", "col"):
+        return
+    if cls & DROP_CLASSES and not node.find(("table", "pre")):
+        # A chrome class that turns out to wrap a table or a code block is not
+        # chrome on this page template, and dropping it silently is exactly the
+        # failure this audit exists for - so those fall through and get reported.
+        return
+    unknown = name not in KNOWN_TAGS
+    if not unknown and out.strip():
+        return
+    text = squash(node.get_text(" ", strip=True))
+    # <img> is deliberately not content unless --keep-images, so an image-only
+    # element is not a drop worth reporting - otherwise every screenshot in the
+    # help would show up as lost content.
+    substantial = len(text) >= AUDIT_MIN_CHARS or (
+        bool(text) and node.find(("table", "pre", "ul", "ol")) is not None)
+    if not substantial:
+        return
+    if not out.strip():
+        # A parent that dropped everything would double-report with its children,
+        # so defer to the child - but only if the child was actually walked. When
+        # the parent's own rule dropped the subtree (a chrome class that turned
+        # out to wrap a table), nothing below it was ever audited and the parent
+        # is the only place the loss can be reported.
+        kids = [c for c in node.children if isinstance(c, Tag)]
+        if (len(kids) == 1 and id(kids[0]) in ctx.audited
+                and squash(kids[0].get_text(" ", strip=True)) == text):
+            ctx.audited.add(id(node))
+            return
+        ctx.note_unhandled(describe(node), "dropped", text)
+    elif unknown:
+        ctx.note_unhandled(describe(node), "generic", text)
+    ctx.audited.add(id(node))
+
+
+def _render_node(node, ctx: Ctx) -> str:
     if isinstance(node, NON_PROSE):
         return ""
     if isinstance(node, NavigableString):
@@ -394,8 +700,10 @@ def render_node(node, ctx: Ctx) -> str:
         return text
 
     if name in ("ul", "ol"):
-        depth = len(node.find_parents(("ul", "ol")))
-        return render_list(node, ctx, ordered=(name == "ol"), depth=depth)
+        return render_list(node, ctx, ordered=(name == "ol"))
+
+    if name == "dl":
+        return render_deflist(node, ctx)
 
     if name == "pre":
         return render_pre(node)
@@ -418,27 +726,80 @@ def render_node(node, ctx: Ctx) -> str:
         return render_figure(node, ctx)
 
     if name == "img":
-        return render_figure(node, ctx) if node.parent is None else ""
+        # an <img> not wrapped in a figure/mediaobject: keep it consistent with
+        # the ones that are, rather than dropping its alt text
+        alt = (node.get("alt") or "").strip()
+        src = node.get("src") or ""
+        if ctx.keep_images:
+            return f"![{alt}]({src})" if src else ""
+        label = alt or (os.path.basename(src) if src else "")
+        return f"*[image: {label}]*" if label else ""
 
     if name in ("h1", "h2", "h3", "h4", "h5", "h6"):
         text = inline_of(node)
         return ("#" * int(name[1]) + " " + text) if text else ""
 
-    if name in ("div", "span", "main", "body", "html", "blockquote", "dl", "dd", "dt"):
+    if name == "hr":
+        return ""
+
+    if name in ("div", "span", "main", "body", "html", "blockquote", "dd", "dt"):
         return render_children(node, ctx)
 
     # anything else with inline-only content
     return inline_of(node)
 
 
+# Tags that carry inline content only. Runs of these (and of bare text) between
+# block siblings are rendered together as one paragraph - otherwise
+# `Cannot convert <code>x</code> to <code>y</code>` comes out as three separate
+# blocks with the code spans stripped of their backticks.
+INLINE_TAGS = {
+    "code", "literal", "command", "varname", "parameter", "filename", "strong", "b",
+    "em", "i", "sub", "sup", "br", "tt", "u", "s", "small", "big", "abbr", "acronym",
+    "cite", "q", "kbd", "samp", "var", "mark", "time", "wbr", "font", "nobr",
+    "bdi", "bdo", "ins", "del", "ruby", "rt",
+}
+#: tags that usually wrap inline content but are allowed to wrap blocks
+INLINE_UNLESS_BLOCKY = {"span", "a", "label"}
+BLOCKISH = ("p", "div", "ul", "ol", "table", "pre", "dl", "section", "figure",
+            "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "li")
+
+
+def is_inline_child(child) -> bool:
+    if isinstance(child, NON_PROSE):
+        return False
+    if isinstance(child, NavigableString):
+        return True
+    if not isinstance(child, Tag):
+        return False
+    if child.name in INLINE_UNLESS_BLOCKY:
+        return child.find(BLOCKISH) is None
+    return child.name in INLINE_TAGS
+
+
 def render_children(node, ctx: Ctx) -> str:
-    parts = []
+    parts: list[str] = []
+    run: list = []
+
+    def flush():
+        if not run:
+            return
+        text = squash("".join(inline(c) for c in run)).strip()
+        run.clear()
+        if text:
+            parts.append(text)
+
     for child in node.children:
         if isinstance(child, Tag) and child.name in ("ul", "ol") and node.name == "li":
-            parts.append(render_list(child, ctx, child.name == "ol",
-                                     depth=len(child.find_parents(("ul", "ol"))) - 1))
+            flush()
+            parts.append(render_list(child, ctx, child.name == "ol"))
             continue
+        if is_inline_child(child):
+            run.append(child)
+            continue
+        flush()
         parts.append(render_node(child, ctx))
+    flush()
     return blank_join(parts)
 
 
@@ -446,18 +807,35 @@ def render_children(node, ctx: Ctx) -> str:
 # page level
 # --------------------------------------------------------------------------- #
 
-def convert_page(html: str, rel_path: str, ctx: Ctx):
-    soup = BeautifulSoup(html, "lxml")
+class SkippedPage(Exception):
+    """Raised by convert_page for a file that is not a help topic.
 
-    article = soup.find(id="content-wrapper") or soup.find(class_="topic-content")
-    if article is None:
-        return None
-    content = article.find(class_="topic-content") or article
-    if not content.get_text(strip=True):
-        return None
+    `reason` is a category shared by every page skipped the same way, so the
+    report can group by it; `detail` is what tells them apart (the page title).
+    """
+
+    def __init__(self, reason: str, detail: str = ""):
+        super().__init__(f"{reason} ({detail})" if detail else reason)
+        self.reason = reason
+        self.detail = detail
+
+
+def convert_page(html: str, rel_path: str, ctx: Ctx) -> dict:
+    """Convert one help page. Raises SkippedPage when the file is not a topic."""
+    ctx.start_page(rel_path)
+    soup = BeautifulSoup(html, "lxml")
 
     title_tag = soup.find("title")
     title = squash(title_tag.get_text()).strip() if title_tag else ""
+
+    detail = f'<title>: "{title[:70]}"' if title else "no <title>"
+    article = soup.find(id="content-wrapper") or soup.find(class_="topic-content")
+    if article is None:
+        raise SkippedPage('no topic content element (id="content-wrapper" / '
+                          'class="topic-content")', detail)
+    content = article.find(class_="topic-content") or article
+    if not content.get_text(strip=True):
+        raise SkippedPage("topic content element is empty", detail)
 
     crumbs = []
     bc = soup.find("ul", class_="breadcrumb")
@@ -480,7 +858,16 @@ def convert_page(html: str, rel_path: str, ctx: Ctx):
                                          "footer-content", "section-nav-container"]):
         junk.decompose()
 
+    # ground truth for the "a table went missing" check in verify_corpus.py:
+    # only tables that actually carry rows count as content.
+    html_tables = sum(1 for t in content.find_all("table") if t.find("tr") is not None)
+    text_chars = len(squash(content.get_text(" ", strip=True)))
+
     body = render_children(content, ctx)
+    if not body.strip():
+        # There was text in the source but none of it reached the markdown. Say so
+        # loudly instead of writing a title-only stub that reads like a real topic.
+        raise SkippedPage("content rendered to empty markdown", detail)
 
     # the topic's own <h1> is emitted by the walk; don't duplicate it
     if not body.lstrip().startswith("# ") and title:
@@ -488,69 +875,319 @@ def convert_page(html: str, rel_path: str, ctx: Ctx):
 
     meta = []
     if crumbs:
-        meta.append("**Help path:** " + " › ".join(crumbs))
-    src = permalink or os.path.basename(rel_path)
-    meta.append(f"**Source:** `{rel_path}`" + (f" · **Version:** {version}" if version else ""))
+        meta.append("**Help path:** " + CRUMB_SEP.join(crumbs))
+    src = permalink or PurePosixPath(rel_path.replace("\\", "/")).name
+    meta.append(f"**Source:** `{rel_path}`"
+                + (f"{META_SEP}**Version:** {version}" if version else ""))
 
     lines = body.split("\n")
     head, rest = lines[0], "\n".join(lines[1:]).lstrip("\n")
     doc = head + "\n\n" + "\n".join("> " + m for m in meta) + "\n\n" + rest
-    return {"markdown": doc.rstrip() + "\n", "title": title,
-            "crumbs": crumbs, "version": version}
+    markdown = doc.rstrip() + "\n"
+    return {
+        "markdown": markdown,
+        "title": title,
+        "crumbs": crumbs,
+        "version": version,
+        "permalink": permalink or src,
+        "html_tables": html_tables,
+        "pipe_tables": ctx.page_pipe_tables,
+        "block_tables": ctx.page_block_tables,
+        "text_chars": text_chars,
+        "md_chars": len(markdown),
+    }
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+# --------------------------------------------------------------------------- #
+# file selection
+# --------------------------------------------------------------------------- #
+
+HTML_SUFFIXES = (".htm", ".html")
+
+
+def iter_html_files(src: Path) -> list[Path]:
+    r"""Every .htm/.html under `src`, in a stable order.
+
+    os.walk over the long-path-safe root rather than Path.rglob: the help
+    hierarchy is deep, and on Windows a single unreadable or over-long directory
+    would otherwise abort the whole generator. Paths come back rooted at `src`
+    (no \\?\ prefix) so relative_to(src) keeps working.
+    """
+    root = fs(src)
+    out: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames.sort()
+        rel_dir = os.path.relpath(dirpath, root)
+        base = src if rel_dir == "." else src / rel_dir
+        for name in filenames:
+            if name.lower().endswith(HTML_SUFFIXES):
+                out.append(base / name)
+    return sorted(out)
+
+
+def rel_posix(path: Path, src: Path) -> str:
+    try:
+        return path.relative_to(src).as_posix()
+    except ValueError:  # pragma: no cover - defensive
+        return path.name
+
+
+def matches_only(rel: str, pattern: str) -> bool:
+    """Glob match against the source-relative path, forgiving about anchoring."""
+    pat = pattern.replace("\\", "/").lower()
+    text = rel.lower()
+    name = text.rsplit("/", 1)[-1]
+    if fnmatch.fnmatch(text, pat) or fnmatch.fnmatch(name, pat):
+        return True
+    if not pat.startswith("*"):
+        if fnmatch.fnmatch(text, "*/" + pat) or fnmatch.fnmatch(text, pat + "*"):
+            return True
+    return fnmatch.fnmatch(text, "*" + pat + "*") if "*" not in pat else False
+
+
+def top_section(rel: str) -> str:
+    """First path component - the product area a topic belongs to."""
+    parts = rel.split("/")
+    return parts[0] if len(parts) > 1 else "(root)"
+
+
+def select_sample(files: list[Path], src: Path, count: int) -> list[Path]:
+    """~`count` files spread across top-level sections, deterministically.
+
+    Alphabetical head-of-list sampling clusters in one product area, which is
+    exactly the thing that makes a sample run uninformative. So: bucket by
+    top-level directory, give every bucket at least one slot, share the rest out
+    in proportion to bucket size, and stride evenly inside each bucket.
+    """
+    if count <= 0 or count >= len(files):
+        return list(files)
+
+    buckets: dict[str, list[Path]] = {}
+    for f in files:
+        buckets.setdefault(top_section(rel_posix(f, src)), []).append(f)
+
+    names = sorted(buckets)
+    total = len(files)
+    quota = {n: 1 for n in names} if count >= len(names) else {}
+    if not quota:  # more sections than slots: take the biggest sections
+        biggest = sorted(names, key=lambda n: (-len(buckets[n]), n))[:count]
+        quota = {n: 1 for n in biggest}
+    else:
+        left = count - len(names)
+        shares = sorted(
+            ((n, (len(buckets[n]) / total) * left) for n in names),
+            key=lambda kv: (-kv[1], kv[0]),
+        )
+        for n, share in shares:
+            add = int(share)
+            quota[n] += min(add, len(buckets[n]) - quota[n])
+        # hand out the remainder to the largest sections that still have room
+        i = 0
+        while sum(quota.values()) < count and i < 10 * len(names):
+            for n, _ in shares:
+                if sum(quota.values()) >= count:
+                    break
+                if quota[n] < len(buckets[n]):
+                    quota[n] += 1
+            i += 1
+
+    picked: list[Path] = []
+    for n in names:
+        group = buckets[n]
+        k = min(quota.get(n, 0), len(group))
+        if k <= 0:
+            continue
+        if k == 1:
+            picked.append(group[len(group) // 2])
+            continue
+        step = (len(group) - 1) / (k - 1)
+        picked.extend(group[round(i * step)] for i in range(k))
+    return sorted(set(picked))
+
+
+# --------------------------------------------------------------------------- #
+# tree conversion
+# --------------------------------------------------------------------------- #
+
+def convert_tree(src: Path, dst: Path, files=None, table_mode="auto", keep_images=False,
+                 progress=None, extra_meta=None, total_found=None) -> dict:
+    """Convert `files` (default: everything under `src`) into `dst`.
+
+    `total_found` is how many .htm* files exist in the tree, which differs from
+    len(files) for a --sample or --only run; the report needs both so its coverage
+    figures cannot overstate what was looked at.
+
+    Returns the manifest dict, which is also written to dst/_conversion_manifest.json.
+    Never raises for a single bad page: failures land in manifest["failed"].
+    """
+    ctx = Ctx(table_mode=table_mode, keep_images=keep_images)
+    os.makedirs(fs(dst), exist_ok=True)
+
+    all_files = iter_html_files(src) if files is None else list(files)
+    total = len(all_files)
+    pages: list[dict] = []
+    skipped: list[dict] = []
+    failed: list[dict] = []
+    long_paths: list[str] = []
+    started = time.time()
+
+    for i, path in enumerate(all_files, 1):
+        rel = rel_posix(path, src)
+        try:
+            html = read_html(path)
+            page = convert_page(html, rel, ctx)
+        except SkippedPage as skip:
+            skipped.append({"src": rel, "reason": skip.reason, "detail": skip.detail})
+            if progress:
+                progress(i, total, rel)
+            continue
+        except Exception as exc:  # noqa: BLE001 - one bad page must not stop the run
+            failed.append({
+                "src": rel,
+                "error": f"{type(exc).__name__}: {exc}",
+                "traceback": traceback.format_exc(limit=4).strip().splitlines()[-3:],
+            })
+            if is_long_path_error(exc):
+                long_paths.append(rel)
+            if progress:
+                progress(i, total, rel)
+            continue
+
+        out = (dst / rel).with_suffix(".md")
+        try:
+            write_text(out, page["markdown"])
+        except OSError as exc:
+            failed.append({"src": rel, "error": f"{type(exc).__name__}: {exc}",
+                           "traceback": []})
+            if is_long_path_error(exc):
+                long_paths.append(rel)
+            if progress:
+                progress(i, total, rel)
+            continue
+
+        md_rel = PurePosixPath(rel).with_suffix(".md").as_posix()
+        pages.append({
+            "md": md_rel,
+            "src": rel,
+            "section": top_section(rel),
+            "title": page["title"],
+            "version": page["version"],
+            "crumbs": page["crumbs"],
+            "html_tables": page["html_tables"],
+            "pipe_tables": page["pipe_tables"],
+            "block_tables": page["block_tables"],
+            "text_chars": page["text_chars"],
+            "md_chars": page["md_chars"],
+        })
+        if progress:
+            progress(i, total, rel)
+
+    write_index(dst, pages)
+
+    manifest = {
+        "schema": MANIFEST_SCHEMA,
+        "generated_by": "codesys_help_to_md.py",
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "source_dir": str(src),
+        "output_dir": str(dst),
+        "options": {
+            "table_mode": table_mode,
+            "keep_images": keep_images,
+            **(extra_meta or {}),
+        },
+        "duration_s": round(time.time() - started, 1),
+        "counts": {
+            "html_found": total if total_found is None else total_found,
+            "html_considered": total,
+            "converted": len(pages),
+            "skipped": len(skipped),
+            "failed": len(failed),
+        },
+        "totals": {
+            "pipe_tables": ctx.pipe_tables,
+            "block_tables": ctx.block_tables,
+            "definition_lists": ctx.deflists,
+            "html_tables": sum(p["html_tables"] for p in pages),
+        },
+        "pages": pages,
+        "skipped": skipped,
+        "failed": failed,
+        "long_path_failures": long_paths,
+        "unhandled": [
+            {"construct": k, **v}
+            for k, v in sorted(ctx.unhandled.items(), key=lambda kv: -kv[1]["count"])
+        ],
+    }
+    write_text(dst / MANIFEST_NAME, json.dumps(manifest, indent=1, ensure_ascii=False))
+    return manifest
+
+
+def write_index(dst: Path, pages: list[dict]) -> None:
+    """One greppable line per topic: help path, title, file."""
+    index = ["# CODESYS Offline Help — topic index", "",
+             f"{len(pages)} topics. Columns: help path › topic — file", ""]
+    for page in sorted(pages, key=lambda p: (p["crumbs"], p["title"], p["md"])):
+        crumbs = CRUMB_SEP.join(page["crumbs"][:-1]) if len(page["crumbs"]) > 1 else ""
+        prefix = crumbs + CRUMB_SEP if crumbs else ""
+        index.append(f"- {prefix}**{page['title']}** — `{page['md']}`")
+    write_text(dst / INDEX_NAME, "\n".join(index) + "\n")
+
+
+# --------------------------------------------------------------------------- #
+# CLI
+# --------------------------------------------------------------------------- #
+
+def main(argv=None) -> int:
+    enable_utf8_console()
+    ap = argparse.ArgumentParser(
+        description="Convert the CODESYS offline HTML help into markdown.",
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src", type=Path, help="root of the extracted offline HTML help")
     ap.add_argument("dst", type=Path, help="output directory for the markdown corpus")
     ap.add_argument("--table-mode", choices=("auto", "pipe", "blocks"), default="auto")
     ap.add_argument("--keep-images", action="store_true")
+    ap.add_argument("--only", metavar="GLOB", help="convert matching source paths only")
+    ap.add_argument("--sample", type=int, metavar="N",
+                    help="convert ~N topics spread across top-level sections")
     ap.add_argument("--quiet", action="store_true")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     if not args.src.is_dir():
-        print(f"error: {args.src} is not a directory", file=sys.stderr)
+        emit(f"error: {args.src} is not a directory", sys.stderr)
         return 2
 
-    ctx = Ctx(table_mode=args.table_mode, keep_images=args.keep_images)
-    args.dst.mkdir(parents=True, exist_ok=True)
+    files = iter_html_files(args.src)
+    found = len(files)
+    if args.only:
+        files = [f for f in files if matches_only(rel_posix(f, args.src), args.only)]
+    if args.sample:
+        files = select_sample(files, args.src, args.sample)
 
-    pages, skipped, failed = [], 0, 0
-    html_files = sorted(args.src.rglob("*.htm*"))
-    for i, path in enumerate(html_files, 1):
-        rel = path.relative_to(args.src)
-        try:
-            html = path.read_text(encoding="utf-8", errors="replace")
-            page = convert_page(html, str(rel), ctx)
-        except Exception as exc:                      # noqa: BLE001 - report and continue
-            failed += 1
-            if not args.quiet:
-                print(f"  ! {rel}: {type(exc).__name__}: {exc}", file=sys.stderr)
-            continue
-        if page is None:
-            skipped += 1
-            continue
-        out = (args.dst / rel).with_suffix(".md")
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(page["markdown"], encoding="utf-8")
-        pages.append((str(rel.with_suffix(".md")), page))
-        if not args.quiet and i % 500 == 0:
-            print(f"  … {i}/{len(html_files)}")
+    last = [0.0]
 
-    # a single greppable map of the whole corpus
-    index = ["# CODESYS Offline Help — topic index", "",
-             f"{len(pages)} topics. Columns: help path › topic — file", ""]
-    for relmd, page in sorted(pages, key=lambda p: (p[1]["crumbs"], p[1]["title"])):
-        crumbs = " › ".join(page["crumbs"][:-1]) if len(page["crumbs"]) > 1 else ""
-        index.append(f"- {crumbs + ' › ' if crumbs else ''}**{page['title']}** — `{relmd}`")
-    (args.dst / "_INDEX.md").write_text("\n".join(index) + "\n", encoding="utf-8")
+    def progress(i, total, rel):
+        if args.quiet:
+            return
+        now = time.time()
+        if i == total or i % 250 == 0 or now - last[0] > 5:
+            last[0] = now
+            emit(f"  ... {i}/{total}")
 
-    total = sum((args.dst / p).stat().st_size for p, _ in pages)
-    print(f"converted {len(pages)} topics ({total/1e6:.1f} MB markdown), "
-          f"{skipped} non-topic pages skipped, {failed} failed")
-    print(f"tables: {ctx.pipe_tables} pipe, {ctx.block_tables} block-rendered")
-    print(f"index:  {args.dst / '_INDEX.md'}")
+    manifest = convert_tree(args.src, args.dst, files=files, table_mode=args.table_mode,
+                            keep_images=args.keep_images, progress=progress,
+                            extra_meta={"only": args.only, "sample": args.sample},
+                            total_found=found)
+
+    c, t = manifest["counts"], manifest["totals"]
+    total_bytes = sum(p["md_chars"] for p in manifest["pages"])
+    emit(f"converted {c['converted']} topics ({total_bytes / 1e6:.1f} MB markdown), "
+         f"{c['skipped']} non-topic pages skipped, {c['failed']} failed")
+    emit(f"tables: {t['pipe_tables']} pipe, {t['block_tables']} block-rendered")
+    emit(f"index:  {args.dst / INDEX_NAME}")
+    emit(f"manifest: {args.dst / MANIFEST_NAME}")
+    if manifest["long_path_failures"]:
+        emit("")
+        emit(LONG_PATH_ADVICE, sys.stderr)
     return 0
 
 

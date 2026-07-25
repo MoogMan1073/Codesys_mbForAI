@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- synthetic fixture: note / tip / warning admonitions, one of them holding a
+     bullet list and a code block, plus a definition list.
+     Invariant under test: each admonition renders as a blockquote whose label
+     survives, and the content inside it is not flattened or lost. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="keywords" content="V3.5.20.0">
+<title>Task Configuration</title>
+</head>
+<body>
+<a class="sr-only" href="#content-wrapper">Skip to main content</a>
+<nav class="navbar"><button aria-label="Toggle navigation">Toggle navigation</button></nav>
+<ul class="breadcrumb">
+  <li><a href="../index.html">CODESYS Offline Help</a></li>
+  <li><a href="_cds_tasks.html">Task Configuration</a></li>
+  <li class="active">Task Configuration</li>
+</ul>
+<!-- empty footer removed from here -->
+<article id="content-wrapper">
+<div class="topic-content">
+<section class="section" data-permalink="tasks/syn_admonitions.html">
+  <div class="titlepage"><div><div><h1 class="title">Task Configuration</h1></div></div></div>
+
+  <p>A task controls the execution of a program organization unit.</p>
+
+  <div class="note">
+    <h6 class="title">Note</h6>
+    <p>A watchdog is evaluated only when the task is actually called. A task with
+    <code class="literal">interval &lt;= 0</code> never triggers its watchdog.</p>
+  </div>
+
+  <div class="tip">
+    <h6 class="title">Tip</h6>
+    <p>Keep the cyclic task interval above the bus cycle time:</p>
+    <div class="itemizedlist">
+      <ul class="itemizedlist">
+        <li class="listitem"><p>EtherCAT: interval &gt;= bus cycle</p></li>
+        <li class="listitem"><p>CANopen: interval &gt;= SYNC period</p></li>
+      </ul>
+    </div>
+    <pre class="programlisting" data-language="st">IF taskJitter &gt; taskInterval / 2 THEN
+    diagnosticCode := 16#0001;
+END_IF</pre>
+  </div>
+
+  <div class="warning">
+    <h6 class="title">Warning</h6>
+    <p>Changing the priority of a running task can starve lower-priority tasks. A
+    priority value of <code class="literal">0</code> is the highest.</p>
+  </div>
+
+  <div class="variablelist">
+    <dl class="variablelist">
+      <dt><span class="term">Cyclic</span></dt>
+      <dd><p>The task runs at the configured interval.</p></dd>
+      <dt><span class="term">Freewheeling</span></dt>
+      <dd>
+        <p>The task restarts as soon as it finishes.</p>
+        <p>Use it only for tasks that do not touch the bus.</p>
+      </dd>
+      <dt><span class="term">Event</span></dt>
+      <dd><p>The task runs when the configured event variable rises.</p></dd>
+    </dl>
+  </div>
+</section>
+</div>
+</article>
+<footer class="footer"><div class="footer-content">
+  <p>CODESYS GmbH, Memminger Stra&#223;e 151, 87439 Kempten, Germany</p>
+  <p>We software Automation.</p>
+</div></footer>
+</body>
+</html>

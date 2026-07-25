@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<!-- FIXTURE NOTE (dropped by the converter, like every other HTML comment):
+     structural reconstruction of the SoftMotion "Common Errors" topic, built from
+     the converted markdown in examples/. Overwrite it with the real help page of
+     the same name - the tests assert invariants, not exact rendering, so they
+     keep working. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="keywords" content="V4.20.0.0">
+<meta name="description" content="Common Errors">
+<title>Common Errors</title>
+<link rel="stylesheet" href="../css/paligo.css">
+<script src="../js/nav.js"></script>
+</head>
+<body>
+<a class="sr-only sr-only-focusable" href="#content-wrapper">Skip to main content</a>
+<nav class="navbar navbar-default">
+  <button type="button" class="navbar-toggle collapsed" aria-label="Toggle navigation">
+    <span class="sr-only">Toggle navigation</span>
+  </button>
+  <a class="navbar-brand" href="../index.html">CODESYS Online Help</a>
+</nav>
+<div class="container-fluid">
+<ul class="breadcrumb">
+  <li><a href="../index.html">CODESYS Offline Help</a></li>
+  <li><a href="../softmotion.html">SoftMotion</a></li>
+  <li><a href="_sm_start.html">CODESYS SoftMotion</a></li>
+  <li><a href="_sm_basic.html">CODESYS Softmotion Basic</a></li>
+  <li><a href="_sm_basic_diagnosis.html">Diagnosis</a></li>
+  <li class="active">Common Errors</li>
+</ul>
+<!-- empty footer removed from here -->
+<article id="content-wrapper">
+<div class="topic-content">
+<section class="section" id="_sm_basic_common_errors" data-permalink="softmotion/_sm_basic_common_errors.html">
+  <div class="titlepage"><div><div><h1 class="title">Common Errors</h1></div></div></div>
+
+  <div class="section-toc">
+    <div class="section-toc-title">In this section</div>
+    <ul><li><a href="#errors">Common Errors</a></li></ul>
+  </div>
+
+  <p>This page describes common errors when using CODESYS Softmotion Basic, their
+  causes, and possible actions to take to correct the error. For a list of all
+  possible errors with a brief description, see the library documentation:
+  <a alt="Library 'SM3_Error': SM3_Error/SMC_ERROR.html">SMC_ERROR</a></p>
+
+  <div class="informaltable">
+  <div class="table-responsive-contents">
+  <table class="table table-bordered">
+    <colgroup><col style="width: 25%"><col style="width: 40%"><col style="width: 35%"></colgroup>
+    <thead>
+      <tr>
+        <th>Error</th>
+        <th>Description and Causes</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><p><code class="literal">SMC_DI_AXIS_ERROR</code></p></td>
+        <td>
+          <p>The drive has reported an error.</p>
+          <p>Possible causes:</p>
+          <div class="itemizedlist">
+            <ul class="itemizedlist">
+              <li class="listitem"><p>Position lag</p></li>
+              <li class="listitem"><p>Limit switch</p></li>
+              <li class="listitem"><p>Overload (I&#178;t error)</p></li>
+            </ul>
+          </div>
+        </td>
+        <td>
+          <p>Check which error the drive is reporting. The error can be read from the
+          display of the drive (if available) or by fetching with the
+          <code class="literal">MC_ReadAxisError</code> function block.</p>
+        </td>
+      </tr>
+      <tr>
+        <td><p><code class="literal">SMC_AXIS_ERROR_DURING_MOTION</code></p></td>
+        <td>
+          <p>The drive has reported an error. During a movement, the active motion
+          block returns this error.</p>
+        </td>
+        <td>
+          <p>See the actions for the error
+          <code class="literal">SMC_DI_AXIS_ERROR</code>.</p>
+        </td>
+      </tr>
+      <tr>
+        <td><p><code class="literal">SMC_AXIS_NOT_READY_FOR_MOTION</code></p></td>
+        <td>
+          <p>The axis is not ready for use and cannot execute the desired movement.</p>
+          <p>Possible causes:</p>
+          <div class="itemizedlist">
+            <ul class="itemizedlist">
+              <li class="listitem"><p>The axis is not in an operational state for the
+                respective movement (for example, <code class="literal">power_off</code>
+                or <code class="literal">errorstop</code>).</p></li>
+              <li class="listitem"><p>The axis is in an error state and all buffered
+                movements return this error.</p></li>
+              <li class="listitem"><p>The axis is in the
+                <code class="literal">stopping</code> state (during an active
+                <code class="literal">MC_Stop</code>) and a new aborting movement is
+                commanded.</p></li>
+            </ul>
+          </div>
+        </td>
+        <td>
+          <p>Check the state of the axis:</p>
+          <div class="itemizedlist">
+            <ul class="itemizedlist">
+              <li class="listitem"><p>Is the axis in an operational state by
+                <code class="literal">MC_Power</code>?</p></li>
+              <li class="listitem"><p>Is the axis in the
+                <code class="literal">errorstop</code> state? If so, then identify the
+                axis error and correct it.</p></li>
+              <li class="listitem"><p>Does the axis state match the commanded movement?
+                For example, <code class="literal">MC_CamOut</code> can be commanded only
+                when the axis is in the state of the synchronized movement.</p></li>
+            </ul>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        <td><p><code class="literal">SMC_DI_SWLIMITS_EXCEEDED</code></p></td>
+        <td>
+          <p>The axis moves in the direction of the positive or negative software limit
+          switch and will exceed it with the current dynamics. The error also triggers
+          before the actual limit switch position because the required deceleration
+          distance is also included in the calculation. The check is
+          <code class="literal">position &lt;= negative limit</code> or
+          <code class="literal">position &gt;= positive limit</code>.</p>
+        </td>
+        <td>
+          <div class="itemizedlist">
+            <ul class="itemizedlist">
+              <li class="listitem"><p>Check whether or not the movement is desired in
+                this position range.</p></li>
+              <li class="listitem"><p>If necessary, adjust the negative and/or positive
+                software limit switch position. See
+                <a href="_sm_edt_drive_general.html">Tab: General</a></p></li>
+            </ul>
+          </div>
+        </td>
+      </tr>
+      <tr>
+        <td><p><code class="literal">SMC_DI_FIELDBUS_LOST_SYNCRONICITY</code></p></td>
+        <td>
+          <p>Occurs when using EtherCAT with distributed clocks if the frame from the
+          controller to the drive has not been received on time (within the defined time
+          window ("SyncWindow") or has not been received at all.</p>
+        </td>
+        <td>
+          <div class="itemizedlist">
+            <ul class="itemizedlist">
+              <li class="listitem"><p>Increase
+                <code class="literal">DCInSyncWindow</code> of the EtherCAT Master. See:
+                <a alt="Library 'IoDrvEtherCAT': pou-IoDrvEtherCAT/DCInSyncWindow.html">IoDrvEtherCAT.DCInSyncWindow (PROP)</a></p></li>
+              <li class="listitem"><p>If the drive can handle the synchronization
+                problems, then the synchronization check can be disabled by means of
+                <a alt="Library 'SM3_Error': SMC_Set_ETC_DCSyncSupervision.html">SMC_Set_ETC_DCSyncSupervision</a>.</p></li>
+            </ul>
+          </div>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  </div>
+</section>
+</div>
+</article>
+
+<div class="section-nav-container">
+  <a href="_sm_basic_diagnosis.html">Previous</a>
+  <a href="_sm_basic_log.html">Next</a>
+</div>
+
+<footer class="footer">
+  <div class="footer-content">
+    <p>CODESYS GmbH, Memminger Stra&#223;e 151, 87439 Kempten, Germany</p>
+    <p>We software Automation.</p>
+  </div>
+</footer>
+</div>
+</body>
+</html>

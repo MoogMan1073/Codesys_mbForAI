@@ -1,0 +1,326 @@
+# CODESYS offline help → markdown
+
+Turns the CODESYS offline HTML help (Paligo-generated DocBook HTML5, ~200 MB) into a
+markdown corpus you can `rg` across, and then checks its own work.
+
+The corpus is optimised for **searchability and fidelity**, not appearance. It exists so
+that a team building a headless IEC 61131-3 / CODESYS interpreter can answer questions
+like *"what is the exact compile error when X"*, *"does `REAL_TO_INT` round or
+truncate"*, *"what are the SFC implicit variables"* — from a `rg` hit, with a help path
+to cite.
+
+---
+
+## Run it
+
+Windows, from a clone of this repo:
+
+```
+python -m pip install beautifulsoup4 lxml
+```
+
+**Start here** — a spread of ~200 topics from across the whole help, converted and
+verified in well under a minute:
+
+```
+python run_conversion.py "C:\path\to\CODESYS Help" --sample 200
+```
+
+Then the full corpus:
+
+```
+python run_conversion.py "C:\path\to\CODESYS Help"
+```
+
+That is the whole interface. No other flags are needed for the normal case.
+
+If `python` is not on your PATH, `py -3 run_conversion.py …` works identically. Point the
+command at the folder holding the extracted help — the one whose subfolders contain the
+topic pages (`softmotion\`, `testmanager\`, …). Pointing one level too high is fine; the
+scan is recursive.
+
+### What it does, in order
+
+1. checks `beautifulsoup4` and `lxml` are installed, and prints the exact install
+   command if not;
+2. **preflights the input** — samples pages and confirms they carry the CODESYS topic
+   marker (`id="content-wrapper"`). If they do not, it stops immediately and tells you
+   what it found instead, rather than producing 10,000 empty files;
+3. converts, with a progress counter and an ETA;
+4. writes the corpus, `_INDEX.md` and `_conversion_manifest.json`;
+5. runs the verifier and writes `CONVERSION_REPORT.md`;
+6. exits non-zero if any must-be-zero check failed.
+
+### Expected runtime
+
+The converter handles a few hundred pages per second on a normal laptop, so a full help
+tree is **single-digit minutes**, dominated by parsing. The `--sample 200` run is the
+honest estimator: it prints its own rate, and the full run shows a live ETA.
+
+### Other options
+
+| Flag | Why |
+|---|---|
+| `--sample N` | ~N topics spread across top-level sections (not the first N alphabetically — those all land in one product area) |
+| `--only GLOB` | convert one area, e.g. `--only "softmotion/*"`, `--only "*_st_*"`, `--only "*error*"` |
+| `-o DIR` | output directory (default: `.\output\corpus`, or `.\output\sample`) |
+| `--table-mode` | `auto` (default) / `pipe` / `blocks` — **leave it on `auto`**, see below |
+| `--keep-images` | emit `![alt](path)` instead of an `*[image: caption]*` placeholder |
+| `--force` | write into a non-empty output directory that this tool did not create |
+| `--no-verify` | skip the report |
+
+The verifier also runs standalone against any existing corpus:
+
+```
+python verify_corpus.py .\output\corpus
+```
+
+---
+
+## What you get
+
+```
+output\corpus\
+  softmotion\_sm_basic_common_errors.md      one .md per help topic, same tree shape
+  testmanager\_tm_test_action_….md
+  _INDEX.md                                  one greppable line per topic
+  _conversion_manifest.json                  machine-readable record of the run
+  CONVERSION_REPORT.md                       the verdict
+```
+
+Every topic starts with its title and a provenance header:
+
+```markdown
+# Common Errors
+
+> **Help path:** CODESYS Offline Help › SoftMotion › … › Diagnosis › Common Errors
+> **Source:** `softmotion/_sm_basic_common_errors.html` · **Version:** V4.20.0.0
+```
+
+Two full examples of converted output are in [`examples/`](examples/). They were
+generated before the renderer fixes listed under
+[Converter changes](#converter-changes-in-this-pass), so regenerating them will show
+small differences — that is the point: generated markdown is disposable, the script is
+the artefact.
+
+### The invariants the output is built around
+
+These are deliberate. The test suite pins all of them.
+
+* **IEC operators stay literal.** `<=`, `<>`, `<`, `>` are raw characters, never
+  `&lt;=`. Prose is *not* markdown-escaped, apart from `|` inside table cells.
+* **Tables render by shape.** A header-row table whose cells are simple becomes a pipe
+  table, one row per line, so a `rg` hit returns a whole row. A table whose cells hold
+  block content — several paragraphs, nested bullet lists — becomes one **keyed block
+  per row**, so `rg -A6 SMC_DI_AXIS_ERROR` still returns the whole entry. Help tables
+  routinely contain nested lists and `colspan` rows, and flattening those into pipes
+  destroys them. This is why `--table-mode` stays on `auto`.
+* **Library cross-references keep their library.** The help writes them as
+  `<a alt="Library 'X': path">` with no href; they become `[name](lib:X/path)`, because
+  which library a symbol lives in is load-bearing.
+* **Provenance survives on every page**, so extracts can be cited by help path.
+* **Generated markdown is never hand-edited.** A defect gets fixed in the script and the
+  corpus regenerated, so it stays reproducible across CODESYS help releases.
+
+---
+
+## Reading `CONVERSION_REPORT.md`
+
+Top-down; the first line is the verdict.
+
+**Section 1 — Checks.** One row per check. `must be zero` rows failing means the run is
+bad; `review` rows are informational.
+
+**Section 2 — Failures.** Only the must-be-zero checks that found something, each with
+file and line:
+
+| Check | What a hit means |
+|---|---|
+| Page chrome leaked | The footer address, the slogan or a nav label reached the markdown — the content selector let chrome through. These strings are in *every* source page, so one hit is a real bug. |
+| Undecoded HTML entities | `&lt;=` instead of `<=`. Breaks the most-searched strings in the corpus. |
+| Editorial HTML comments | Paligo's `<!-- empty footer removed … -->` survived. |
+| Raw HTML tags | Markup the renderer did not handle. |
+| Malformed emphasis / unbalanced fences | Formatting damage; an unclosed ``` swallows the rest of a file. |
+| Missing provenance header | A topic cannot be cited. |
+| **Topics whose table did not survive** | The source HTML had a `<table>` with rows and the markdown has neither a pipe table nor a keyed block. **This is the one to care about most** — a lost reference table leaves plausible prose behind, so nothing else would catch it. |
+| Per-file conversion errors | A page raised; it produced no markdown at all. |
+| Windows path length | See below. |
+
+**Section 3 — Review.** Not failures, but worth a look: near-empty topics (< 300 bytes,
+usually means content was dropped), topics much shorter than their source text, tag-like
+text that might be legal ST (`x <a AND b>`), and **markup the renderer has no rule for**.
+That last one is the deliberate loud-not-silent mechanism: this converter has only ever
+been exercised on a handful of pages, so anything it does not recognise is recorded with
+the files it appeared in instead of quietly flattening.
+
+**Section 4 — Coverage.** Source `.htm*` count vs converted vs skipped vs failed, plus
+**every skip reason with example files and their `<title>`**. A gap is expected —
+index/TOC/search/legal scaffolding is skipped on purpose. What matters is that the
+skipped files *look* like scaffolding. A large group of real-looking topic filenames
+sharing one skip reason means the content selector failed on a page template, which is
+the worst-case silent failure this whole report exists to catch.
+
+**Section 5 — Stats.** Topic count, corpus size, pipe vs keyed-block table counts,
+product-version range, topics per top-level section, largest topics.
+
+**Section 6 — What to send back.**
+
+---
+
+## What to send me after the run
+
+I have only ever seen two help pages, so the topics your team cares most about may use
+markup neither of them hits. I deliberately did **not** guess at that markup. Instead the
+converter records anything it does not recognise, and the verifier reports it.
+
+Send:
+
+1. `CONVERSION_REPORT.md` (the whole file);
+2. any source `.html` named in the report's sections 2 and 3;
+3. one converted `.md` **and its source `.html`** from each of these eight areas, which
+   are the ones most likely to use markup I have not handled:
+   * the compile-error catalogue (numbered `C####` messages)
+   * the ST language reference (operator precedence, literal grammar)
+   * the `*_TO_*` conversion matrix (e.g. `REAL_TO_INT`)
+   * SFC implicit variables (`SFCInit`, `SFCReset`, `SFCPause`, `SFCError`,
+     `SFCCurrentStep`, `SFCTrans`)
+   * task configuration
+   * the Standard / Util library function-block reference
+   * the implicit check POUs (`CheckBounds`, `CheckDivInt`, `CheckRangeSigned`,
+     `CheckPointer`)
+   * the data-type reference and the attribute pragma list
+
+`--only` makes those easy to pull individually, e.g.
+`python run_conversion.py "<HELP_DIR>" --only "*sfc*" -o .\output\sfc`.
+
+---
+
+## Converter changes in this pass
+
+Building the fixtures turned up four real rendering defects. All four are now pinned by
+tests:
+
+* **Inline content interleaved with text was split into separate blocks.** A cell like
+  `Cannot convert <code>&lt;type&gt;</code> to <code>&lt;type&gt;</code>` came out as
+  three paragraphs with the code spans stripped of their backticks. Runs of inline
+  content are now rendered as one paragraph. This one would have hit the compile-message
+  catalogue hard.
+* **Cells with interleaved text were misclassified as "not simple"**, pushing tables
+  that should have been pipe tables into keyed blocks. Only block children count now.
+* **Nested lists were over-indented** — Paligo wraps a nested `<ul>` in
+  `<div class="itemizedlist">`, which defeated the existing compensation, so a
+  third-level bullet landed at eight spaces and read as a code block. Nesting indent now
+  comes only from the parent item's continuation.
+* **A table inside a wrapper class treated as chrome disappeared silently.** It is now
+  both counted as a lost table and reported by name (`<div class=table-responsive-break>`)
+  in the report.
+
+Also: `<caption>` and `<tfoot>` rows are no longer dropped, a bare `<img>` keeps its alt
+text like a wrapped one, and a page whose content renders to nothing is reported as a
+skip with a distinct reason instead of being written out as a title-only stub that reads
+like a real topic.
+
+---
+
+## Windows notes
+
+CODESYS is Windows-only, so this is written defensively for it — and honestly, it is the
+one platform I could not test on:
+
+* every read and write is explicitly UTF-8, never the platform default (cp1252 would
+  mangle `²`, `›`, `–`, `ß`);
+* all paths go through `pathlib` and, on Windows, the `\\?\` prefix, so the deep help
+  hierarchy does not hit the 260-character `MAX_PATH` limit;
+* if a path limit is hit anyway, the run keeps going, the affected files are listed in
+  the report, and the fix is printed rather than an opaque `OSError`. The cheapest fix
+  is a short output directory (`-o C:\cds\md`); the permanent one is enabling long paths
+  in the registry, which the message spells out;
+* progress messages cannot die on a console that cannot encode a character — a
+  `UnicodeEncodeError` in a status line will not kill a 15-minute run.
+
+---
+
+## Tests
+
+```
+python -m pip install pytest
+python -m pytest
+```
+
+144 tests, all offline, ~1 second. They cover:
+
+* **invariants** — operators verbatim, no entities, no chrome, provenance present,
+  library links keyed to their library, code fences balanced, admonitions intact;
+* **table shape** — simple header table → pipe table; nested-list cells → keyed blocks
+  (asserted *not* to be a pipe table); `colspan` intro rows; nested tables; the
+  `--table-mode` overrides;
+* **the verifier itself** — every must-be-zero check gets a corpus with exactly that
+  defect injected and must catch it, name the file and line, and exit non-zero. Plus the
+  false-positive cases: `position <= limit` in prose and `<div>` inside a fenced code
+  block must *not* be reported;
+* **the runner** — preflight accepts the fixtures and rejects non-help directories,
+  sampling spreads across sections and is deterministic, `--only` matching, the
+  output-directory guard, UTF-8 I/O, and the long-path detection.
+
+Tests assert on invariants, never on whole-file output, so a legitimate rendering
+improvement does not have to fight the suite.
+
+### Fixtures
+
+```
+fixtures/
+  _sm_basic_common_errors.html                    SoftMotion error table
+  _tm_test_action_system_filterregularexpression.html   Test Manager reference
+  synthetic/
+    syn_pipe_table.html                simple header table   → must become pipe
+    syn_block_table_nested_lists.html  nested lists in cells → must become keyed blocks
+    syn_colspan_intro.html             colspan intro row
+    syn_st_code_links.html             <pre data-language="st">, alt-only library link
+    syn_admonitions.html               note / tip / warning, definition list
+    syn_not_a_topic.html               scaffolding page, must be skipped with a reason
+    syn_unknown_markup.html            markup with no rule, must be reported not dropped
+```
+
+⚠️ The two top-level fixtures are **structural reconstructions** I built from the
+converted markdown in `examples/` — I did not have the real HTML. They reproduce the
+committed output byte-for-byte apart from the source path, so they are faithful, but
+they are not the originals. **Drop the real help pages in over them, keeping the same
+filenames**, and the tests will exercise the real markup with no other change.
+
+---
+
+## Repo hygiene
+
+**Keep this repo private.** The CODESYS help is copyrighted by CODESYS Group.
+
+**The generated corpus should not be committed here.** `.gitignore` already excludes it,
+along with any source HTML/CSS/JS/images you drop in. Reasons: it is derived copyrighted
+material, it is tens of megabytes of churn, and it is reproducible from one command —
+which is the point of keeping the converter honest. If the interpreter team needs the
+corpus in a repo, put it in a separate private one that records the CODESYS help version
+it was generated from (the report's version range gives you that).
+
+Committed here: the three scripts, the fixtures, the tests, two example outputs.
+
+---
+
+## Known limitations
+
+Stated plainly, because a documented limitation is cheap and a silent one is not:
+
+* **The renderer has only been exercised on the fixtures.** Everything in the eight areas
+  listed above is unverified against real markup. This is by design — I would rather
+  report an unknown construct than guess at it — but it means the first real run is
+  expected to surface work in the report's section 3.
+* **Windows behaviour is untested by me.** The long-path and console-encoding defences
+  are written from the failure modes, not from a failing run; their *decisions* are unit
+  tested, their platform behaviour is not.
+* **Images are placeholders by default.** `*[image: caption]*` keeps the caption text
+  searchable; `--keep-images` emits real links but the corpus then depends on the help's
+  image files.
+* **`<dl>` definition lists render as keyed blocks** (`**term**` + definition) rather
+  than as HTML-faithful definition lists, matching the keyed-block table shape. This is
+  the one rendering decision I made without seeing a real page that uses it.
+* **The "lost table" check needs the manifest.** Running `verify_corpus.py` against a
+  corpus converted by an older version of the script skips the manifest-based checks and
+  says so at the top of the report.
