@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- synthetic fixture: markup the renderer has no rule for.
+     Invariant under test: unknown constructs are reported in the manifest (and so
+     in CONVERSION_REPORT.md) instead of disappearing quietly. The whole point is
+     that a page template we have never seen shows up as a report line. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="keywords" content="V3.5.20.0">
+<title>Data Types: Attribute Pragmas</title>
+</head>
+<body>
+<a class="sr-only" href="#content-wrapper">Skip to main content</a>
+<nav class="navbar"><button aria-label="Toggle navigation">Toggle navigation</button></nav>
+<ul class="breadcrumb">
+  <li><a href="../index.html">CODESYS Offline Help</a></li>
+  <li class="active">Data Types: Attribute Pragmas</li>
+</ul>
+<article id="content-wrapper">
+<div class="topic-content">
+<section class="section" data-permalink="datatypes/syn_unknown_markup.html">
+  <div class="titlepage"><div><div><h1 class="title">Data Types: Attribute Pragmas</h1></div></div></div>
+
+  <p>The pragma is written directly above the declaration it applies to.</p>
+
+  <paligo-snippet data-ref="pragma-list">
+    <p>This paragraph lives inside an element the renderer has no rule for. Its text
+    still has to reach the corpus, and the construct has to be reported.</p>
+  </paligo-snippet>
+
+  <object type="application/x-codesys-diagram" data="pragma.svg">
+    <p>Attribute pragmas evaluated at compile time include 'hide', 'no_init' and
+    'monitoring'. This fallback text must not vanish silently.</p>
+  </object>
+</section>
+</div>
+</article>
+<footer class="footer"><div class="footer-content">
+  <p>CODESYS GmbH, Memminger Stra&#223;e 151, 87439 Kempten, Germany</p>
+  <p>We software Automation.</p>
+</div></footer>
+</body>
+</html>

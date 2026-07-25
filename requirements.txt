@@ -1,0 +1,10 @@
+# Runtime dependencies for codesys_help_to_md.py / run_conversion.py
+#     python -m pip install -r requirements.txt
+beautifulsoup4>=4.9
+lxml>=4.6
+
+# verify_corpus.py deliberately needs neither: it only reads markdown, so a corpus
+# can be checked on a machine without a parser installed.
+
+# For the test suite:
+#     python -m pip install pytest

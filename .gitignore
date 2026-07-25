@@ -1,0 +1,41 @@
+# The generated corpus is derived from copyrighted CODESYS help and is
+# reproducible from one command, so it is not committed. See README.md.
+output/
+corpus/
+sample/
+CONVERSION_REPORT.md
+_conversion_manifest.json
+_INDEX.md
+
+# The offline help itself: source pages, assets, archives - added locally, never pushed.
+*.htm
+*.html
+*.chm
+*.zip
+*.7z
+images/
+css/
+js/
+fonts/
+Help/
+help/
+
+# ... except the checked-in fixtures, which are the test corpus.
+!fixtures/
+!fixtures/**
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+env/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!-- synthetic fixture: <pre data-language="st"> code, an alt-only library link, an
+     ordinary intra-help link, inline code and comparison operators in prose.
+     Invariants under test: the code block keeps its language and its operators
+     verbatim, the library link renders as [name](lib:...), and nothing anywhere
+     comes out entity-escaped. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="keywords" content="V3.5.20.0">
+<title>SFC Implicit Variables</title>
+</head>
+<body>
+<a class="sr-only" href="#content-wrapper">Skip to main content</a>
+<nav class="navbar"><button aria-label="Toggle navigation">Toggle navigation</button></nav>
+<ul class="breadcrumb">
+  <li><a href="../index.html">CODESYS Offline Help</a></li>
+  <li><a href="_cds_sfc.html">SFC Editor</a></li>
+  <li class="active">SFC Implicit Variables</li>
+</ul>
+<!-- empty footer removed from here -->
+<article id="content-wrapper">
+<div class="topic-content">
+<section class="section" data-permalink="sfc/syn_st_code_links.html">
+  <div class="titlepage"><div><div><h1 class="title">SFC Implicit Variables</h1></div></div></div>
+
+  <p>Every SFC POU declares a set of implicit variables. They are available as soon
+  as the corresponding flag is set in the SFC settings, and they are declared in
+  <a alt="Library 'IecSfc': IecSfc/SFCActionControl.html">SFCActionControl</a>. See
+  also <a href="_cds_sfc_flags.html">SFC Flags</a>.</p>
+
+  <p>The step time comparison <code class="literal">SFCCurrentStep.t &gt;= T#5S</code>
+  is true once the step has been active for five seconds; use
+  <code class="literal">&lt;&gt;</code> rather than
+  <code class="literal">!=</code> when testing step names.</p>
+
+  <pre class="programlisting" data-language="st">VAR
+    SFCInit : BOOL;         (* reset the chain to the init step *)
+    SFCReset : BOOL;        (* like SFCInit, but keeps running *)
+    SFCPause : BOOL;        (* freeze the chain *)
+    SFCError : BOOL;        (* TRUE when a transition timed out *)
+    SFCTrans : BOOL;        (* TRUE while a transition is being evaluated *)
+END_VAR
+
+IF SFCError AND NOT SFCPause THEN
+    IF stepTime &gt;= limit AND retries &lt;&gt; 0 THEN
+        SFCReset := TRUE;
+    ELSIF stepTime &lt;= 0 THEN
+        SFCInit := TRUE;
+    END_IF
+END_IF</pre>
+
+  <p>A pointer test looks like this, and the
+  <code class="literal">&lt;&gt;</code> comparison against
+  <code class="literal">0</code> is required before the dereference:</p>
+
+  <pre class="programlisting" data-language="st">IF pAxis &lt;&gt; 0 THEN
+    pAxis^.fSetPosition := pAxis^.fSetPosition + 1.0;
+END_IF</pre>
+
+  <p>The conversion <code class="literal">REAL_TO_INT</code> rounds, it does not
+  truncate: <code class="literal">REAL_TO_INT(1.5) = 2</code> while
+  <code class="literal">REAL_TO_INT(-1.5) = -2</code>.</p>
+</section>
+</div>
+</article>
+<footer class="footer"><div class="footer-content">
+  <p>CODESYS GmbH, Memminger Stra&#223;e 151, 87439 Kempten, Germany</p>
+  <p>We software Automation.</p>
+</div></footer>
+</body>
+</html>
