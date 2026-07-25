@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>acme_twatchdog &#8212; ACME SDK 3.2 documentation</title>
+<meta name="generator" content="Docutils 0.19: https://docutils.sourceforge.io/">
+<link rel="stylesheet" href="_static/alabaster.css"></head>
+<body>
+<div class="related" role="navigation"><h3>Navigation</h3>
+  <ul><li><a href="genindex.html">index</a></li>
+      <li><a href="py-modindex.html">modules</a></li>
+      <li><a href="index.html">ACME SDK 3.2 documentation</a> &#187;</li>
+      <li>acme_twatchdog</li></ul></div>
+<div class="document"><div class="documentwrapper"><div class="bodywrapper">
+<div class="body" role="main">
+  <section id="topic-1"><h1>acme_twatchdog<a class="headerlink" href="#topic-1">&#182;</a></h1>
+  <p>The watchdog supervises the execution time of the task. When the configured time is exceeded the controller enters the exception state and stops all tasks.</p>
+  <div class="admonition note"><p class="admonition-title">Note</p>
+     <p>A watchdog of zero disables supervision entirely.</p></div>
+  <div class="admonition warning"><p class="admonition-title">Warning</p>
+     <p>Deprecated since 3.0; use <code class="docutils literal"><span class="pre">acme_twatchdog_ex</span></code>.</p></div>
+  <div class="highlight-c notranslate"><div class="highlight"><pre>int rc = acme_twatchdog(&amp;h);
+if (rc &lt; 0) return rc;</pre></div></div>
+  <table class="docutils align-default"><thead><tr class="row-odd">
+     <th class="head">Code</th><th class="head">Meaning</th></tr></thead>
+     <tbody><tr class="row-even"><td><p>0</p></td><td><p>Success</p></td></tr>
+     <tr class="row-odd"><td><p>-1</p></td><td><p>A watchdog of zero disables supervision entirely</p></td></tr></tbody></table>
+  </section>
+</div></div></div>
+<div class="sphinxsidebar"><div class="sphinxsidebarwrapper"><h3>Quick search</h3>
+  <form class="search" action="search.html"><input type="text" name="q"></form></div></div>
+<div class="footer">&#169; Copyright 2024, ACME Robotics. Created using Sphinx 7.2.6.</div>
+</body></html>

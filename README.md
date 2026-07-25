@@ -419,6 +419,25 @@ Committed here: the three scripts, the fixtures, the tests, two example outputs.
 
 ---
 
+## Doing this for another vendor
+
+[`seed/`](seed/) holds the vendor-neutral half of this work: a **playbook** for
+converting any large HTML or CHM help system, and `inspect_help.py`, which profiles a
+help tree whose page template you have never seen — it measures the chrome, the content
+container, the provenance sources and the markup conventions instead of asking you to
+read pages and guess.
+
+```
+python seed/inspect_help.py "C:\path\to\some vendor help" -o HELP_PROFILE.md
+```
+
+It is tested against MadCap Flare, Sphinx and a decompiled CHM as well as the Paligo
+pages here, and has to find the right content container in all four without being told
+anything about any of them. [`seed/PLAYBOOK.md`](seed/PLAYBOOK.md) is the method,
+including what each round of this project actually cost.
+
+---
+
 ## Known limitations
 
 Stated plainly, because a documented limitation is cheap and a silent one is not:

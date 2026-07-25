@@ -1,0 +1,25 @@
+<HTML><HEAD><TITLE>LD Instruction</TITLE>
+<META NAME="GENERATOR" Content="Microsoft HTML Help Workshop 4.1">
+<LINK REL="stylesheet" TYPE="text/css" HREF="default.css"></HEAD>
+<BODY BGCOLOR="#FFFFFF">
+<TABLE WIDTH="100%" BORDER="0" CELLPADDING="0"><TR>
+  <TD><IMG SRC="images/logo.gif" ALT="ACME PLC Programming Manual"></TD>
+  <TD ALIGN="RIGHT"><A HREF="index.htm">Contents</A> | <A HREF="idx.htm">Index</A>
+      | <A HREF="search.htm">Search</A></TD></TR></TABLE>
+<HR>
+<DIV CLASS="topictitle"><H1>LD Instruction</H1></DIV>
+<DIV CLASS="topicbody">
+<P>The cycle time determines how often the instruction body is executed. A value below the bus cycle causes the instruction to be skipped, which the diagnosis view reports as an overrun. The comparison uses A &lt;= B semantics.</P>
+<TABLE BORDER="1" CELLSPACING="0" CELLPADDING="4">
+  <TR BGCOLOR="#CCCCCC"><TD><B>Operand</B></TD><TD><B>Type</B></TD></TR>
+  <TR><TD>IN1</TD><TD>INT</TD></TR>
+  <TR><TD>IN2</TD><TD>INT</TD></TR></TABLE>
+<P><B>Note</B>&nbsp;&nbsp;Overrun counter increases when the task cannot keep its slot.</P>
+<PRE>LD  IN1
+LD  IN2
+ST  OUT</PRE>
+</DIV>
+<HR>
+<P ALIGN="CENTER"><FONT SIZE="1">Copyright &#169; 1998-2004 ACME Steuerungs-GmbH, Grünwald
+   All rights reserved.</FONT></P>
+</BODY></HTML>
