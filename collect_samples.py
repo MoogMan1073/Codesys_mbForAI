@@ -96,12 +96,24 @@ def iter_html(src: Path) -> list[Path]:
 
 
 def find_report(explicit: str | None) -> Path | None:
+    """The report to mine, newest first.
+
+    Only the places run_conversion.py writes one are searched - a full rglob of
+    the working directory is both slow and liable to pick up somebody else's
+    report - and when there are several (a sample run and a full run) the most
+    recent wins.
+    """
     if explicit:
         p = Path(explicit)
         return p if p.is_file() else None
-    for candidate in sorted(Path.cwd().rglob(REPORT_NAME)):
-        return candidate
-    return None
+    cwd = Path.cwd()
+    candidates = []
+    for pattern in (REPORT_NAME, f"output/{REPORT_NAME}", f"output/*/{REPORT_NAME}",
+                    f"*/{REPORT_NAME}"):
+        candidates.extend(p for p in cwd.glob(pattern) if p.is_file())
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
 
 
 def names_from_report(report: Path) -> set[str]:

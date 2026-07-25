@@ -253,7 +253,7 @@ def test_an_image_layout_table_still_yields_the_image(corpus=None):
         '<div class="mediaobject"><table><tbody><tr><td>'
         '<img alt="_san_rule_0013_fb.png" src="image/uuid-485e.png"/>'
         "</td></tr></tbody></table></div>")
-    assert "*[image: _san_rule_0013_fb.png]*" in md
+    assert "*[image: _san_rule_0013_fb" in md
 
 
 def test_a_table_with_text_inside_a_mediaobject_is_still_counted():

@@ -224,6 +224,8 @@ KNOWN_TAGS = {
     "strong", "b", "em", "i", "sub", "sup", "br", "tt", "u", "s", "small", "big",
     "abbr", "acronym", "cite", "q", "kbd", "samp", "var", "mark", "time", "wbr",
     "font", "center", "nobr", "label", "bdi", "bdo", "ins", "del", "ruby", "rt",
+    # MathML, rendered from its TeX annotation
+    "math", "semantics", "annotation", "mrow", "mi", "mn", "mo", "msub", "msup",
 }
 
 #: below this many characters an unrendered element is not worth reporting
@@ -285,6 +287,54 @@ def separate_bold_runs(text: str) -> str:
                 seg = seg.replace("****", "** **")
         out.append(seg)
     return "".join(out)
+
+
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp")
+
+
+def _stem(name: str) -> str:
+    return os.path.splitext(name)[0] if name.lower().endswith(IMAGE_SUFFIXES) else name
+
+
+def image_label(img: Tag) -> str:
+    """The most informative name for an image.
+
+    In the dialog references the icon *is* the fact - an option row reads
+    "<icon>: description", and which icon it is says whether the option is
+    activated. `alt` is often the filename, but where it is generic ("standard
+    icon") the `title` carries the real one, so both are kept when they differ.
+    `src` is a uuid in this help, so it is only a last resort.
+    """
+    alt = _stem((img.get("alt") or "").strip())
+    ref = _stem((img.get("title") or "").strip())
+    if alt and ref and ref != alt:
+        return f"{alt} ({ref})"
+    if alt or ref:
+        return alt or ref
+    base = os.path.basename(img.get("src") or "")   # last resort: uuids say nothing
+    return "" if base.lower().startswith("uuid-") else _stem(base)
+
+
+def render_math(node: Tag) -> str:
+    """MathML -> the TeX it was authored as.
+
+    Paligo emits `<math><semantics><mrow>…</mrow><annotation encoding="TeX">
+    J_{per}=T_{per}-T_0</annotation></semantics></math>`. Walking the presentation
+    markup gives `J p e r = T p e r - T 0` - one letter per <mi> - and then the
+    annotation's text on the end, so the formula appears twice and neither copy is
+    searchable. The annotation is the formula; take it.
+    """
+    ann = node.find("annotation")
+    tex = squash(ann.get_text()).strip() if ann is not None else ""
+    if tex:
+        fence = "`"
+        while fence in tex:
+            fence += "`"
+        pad = " " if tex.startswith("`") or tex.endswith("`") else ""
+        return f"{fence}{pad}{tex}{pad}{fence}"
+    # No annotation: the flattened presentation text is poor, but it is the whole
+    # formula and dropping it would be worse.
+    return squash(node.get_text(" ")).strip()
 
 
 def wrap_bold(text: str) -> str:
@@ -359,7 +409,12 @@ def inline(node) -> str:
             return wrap_bold(text)
         return text
     if name == "img":
-        return ""                                   # handled at block level
+        # An icon inline in a sentence ("<icon>: Delete") carries meaning, and
+        # dropping it strands the punctuation around it.
+        label = image_label(node)
+        return f"*[image: {label}]*" if label else ""
+    if name == "math":
+        return render_math(node)
     return kids()
 
 
@@ -475,7 +530,7 @@ def render_deflist(node: Tag, ctx: Ctx) -> str:
                 current = []
             term = inline_of(child)
             if term:
-                current.append(term if term.startswith("**") else f"**{term}**")
+                current.append(wrap_bold(term))
         elif child.name == "dd":
             body = render_children(child, ctx)
             if body.strip():
@@ -564,7 +619,7 @@ def render_table(table: Tag, ctx: Ctx, caption: str = "") -> str:
         return len(cells) == 1 and sum(int(c.get("colspan", 1) or 1) for c in cells) > 1
 
     bare = caption.strip().strip("*").strip() if caption else ""
-    head_md = [f"**{bare}**"] if bare else []
+    head_md = [wrap_bold(bare)] if bare else []
 
     if use_pipe:
         ctx.count_table(pipe=True)
@@ -589,7 +644,7 @@ def render_table(table: Tag, ctx: Ctx, caption: str = "") -> str:
             entries.append(cell_blocks(cells[0], ctx))
             continue
         key = squash(cell_blocks(cells[0], ctx)).strip()
-        entry = [key if key.startswith("**") else (f"**{key}**" if key else "")]
+        entry = [wrap_bold(key)]
         for i, td in enumerate(cells[1:], start=1):
             label = headers[i] if i < len(headers) else ""
             content = cell_blocks(td, ctx).strip()
@@ -608,7 +663,7 @@ def render_admonition(node: Tag, ctx: Ctx, kind: str) -> str:
     if title_tag:
         title_tag.extract()
     body = render_children(node, ctx)
-    lines = [f"> **{label}**", ">"]
+    lines = [f"> {wrap_bold(label)}", ">"]
     for line in body.strip().split("\n"):
         lines.append(("> " + line) if line.strip() else ">")
     return "\n".join(lines)
@@ -634,11 +689,11 @@ def render_figure(node: Tag, ctx: Ctx) -> str:
         caption = inline_of(cap)
     if img is None:
         return f"*{caption}*" if caption else ""
-    alt = (img.get("alt") or "").strip()
     src = img.get("src") or ""
     if ctx.keep_images:
-        return f"![{alt or caption}]({src})" + (f"\n\n*{caption}*" if caption else "")
-    label = caption or alt
+        return (f"![{image_label(img) or caption}]({src})"
+                + (f"\n\n*{caption}*" if caption else ""))
+    label = caption or image_label(img)
     return f"*[image: {label or os.path.basename(src)}]*"
 
 
@@ -758,17 +813,19 @@ def _render_node(node, ctx: Ctx) -> str:
 
     if name == "img":
         # an <img> not wrapped in a figure/mediaobject: keep it consistent with
-        # the ones that are, rather than dropping its alt text
-        alt = (node.get("alt") or "").strip()
-        src = node.get("src") or ""
+        # the ones that are, rather than dropping its label
         if ctx.keep_images:
-            return f"![{alt}]({src})" if src else ""
-        label = alt or (os.path.basename(src) if src else "")
+            src = node.get("src") or ""
+            return f"![{image_label(node)}]({src})" if src else ""
+        label = image_label(node)
         return f"*[image: {label}]*" if label else ""
 
     if name in ("h1", "h2", "h3", "h4", "h5", "h6"):
         text = inline_of(node)
         return ("#" * int(name[1]) + " " + text) if text else ""
+
+    if name == "math":
+        return render_math(node)
 
     if name == "hr":
         return ""
@@ -802,6 +859,12 @@ def is_inline_child(child) -> bool:
     if isinstance(child, NavigableString):
         return True
     if not isinstance(child, Tag):
+        return False
+    if classes(child) & DROP_CLASSES:
+        # chrome that happens to be inline (`<span class="formal-label">`, whose
+        # only content is the ". " delimiter of an auto-numbered title). It has to
+        # go through render_node, which is where the drop rule lives - inline()
+        # has no notion of classes to drop.
         return False
     if child.name in INLINE_UNLESS_BLOCKY:
         return child.find(BLOCKISH) is None
@@ -1182,7 +1245,7 @@ def write_index(dst: Path, pages: list[dict]) -> None:
     for page in sorted(pages, key=lambda p: (p["crumbs"], p["title"], p["md"])):
         crumbs = CRUMB_SEP.join(page["crumbs"][:-1]) if len(page["crumbs"]) > 1 else ""
         prefix = crumbs + CRUMB_SEP if crumbs else ""
-        index.append(f"- {prefix}**{page['title']}** — `{page['md']}`")
+        index.append(f"- {prefix}{wrap_bold(page['title'])} — `{page['md']}`")
     write_text(dst / INDEX_NAME, "\n".join(index) + "\n")
 
 
