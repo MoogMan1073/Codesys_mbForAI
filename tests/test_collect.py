@@ -91,7 +91,8 @@ def test_report_named_pages_are_not_capped(tmp_path):
     assert "sil3_other_commands.html" in names
 
 
-def test_each_reference_area_is_represented(tmp_path):
+def test_each_reference_area_is_represented(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     src = make_help(tmp_path)
     out = tmp_path / "samples"
     assert collect_samples.main([str(src), "-o", str(out)]) == 0
@@ -104,14 +105,16 @@ def test_each_reference_area_is_represented(tmp_path):
         assert name in names, name
 
 
-def test_unrelated_pages_are_not_collected(tmp_path):
+def test_unrelated_pages_are_not_collected(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     src = make_help(tmp_path)
     out = tmp_path / "samples"
     collect_samples.main([str(src), "-o", str(out)])
     assert "_git_view_branches.html" not in collected(out)
 
 
-def test_cap_limits_an_area(tmp_path):
+def test_cap_limits_an_area(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     src = make_help(tmp_path)
     for i in range(60):
         (src / f"_cds_sfc_topic{i:03d}.html").write_text("x", encoding="utf-8")
@@ -121,7 +124,8 @@ def test_cap_limits_an_area(tmp_path):
     assert len(sfc) == 5, sfc
 
 
-def test_extra_pattern_is_honoured(tmp_path):
+def test_extra_pattern_is_honoured(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     src = make_help(tmp_path)
     out = tmp_path / "samples"
     collect_samples.main([str(src), "-o", str(out), "--pattern", "*git*"])
@@ -140,7 +144,8 @@ def test_listing_records_why_each_file_was_picked(tmp_path):
     assert "_inst_view_installations.html" in listing
 
 
-def test_corpus_option_copies_the_converted_markdown(tmp_path):
+def test_corpus_option_copies_the_converted_markdown(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     src = make_help(tmp_path)
     corpus = tmp_path / "corpus"
     corpus.mkdir()
@@ -150,7 +155,8 @@ def test_corpus_option_copies_the_converted_markdown(tmp_path):
     assert (out / "_cds_st_expressions.converted.md").is_file()
 
 
-def test_zip_option_writes_an_archive(tmp_path):
+def test_zip_option_writes_an_archive(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     src = make_help(tmp_path)
     out = tmp_path / "samples"
     collect_samples.main([str(src), "-o", str(out), "--zip"])
@@ -172,7 +178,8 @@ def test_help_directory_without_html_is_an_error(tmp_path, capsys):
     assert "no .htm" in capsys.readouterr().err
 
 
-def test_nested_help_keeps_its_layout(tmp_path):
+def test_nested_help_keeps_its_layout(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     src = tmp_path / "en"
     (src / "sfc").mkdir(parents=True)
     (src / "sfc" / "_cds_sfc_implicit_variables.html").write_text("x", encoding="utf-8")

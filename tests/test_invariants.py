@@ -287,6 +287,66 @@ def test_nested_lists_indent_two_spaces_per_level():
     assert "\n      - " not in md, f"over-indented nesting:\n{md}"
 
 
+# --------------------------------------------------------------------------- #
+# constructs taken from real help pages (fixtures/synthetic/syn_real_constructs)
+# --------------------------------------------------------------------------- #
+
+def test_triple_nested_bold_in_a_table_key(corpus):
+    """<span class="bold"><strong>…<span class="guilabel">…</span></strong></span>."""
+    body = corpus.text("syn_real_constructs")
+    assert "****" not in body
+    assert "**Driver: **" not in body
+    assert "CmpHilscherCIFX" in body
+
+
+def test_inline_chrome_span_is_dropped(corpus):
+    """`<span class="formal-label">` holds only the ". " of an auto-number."""
+    body = corpus.text("syn_real_constructs")
+    assert "General rules:" in body
+    for line in body.split("\n"):
+        assert not line.startswith(". "), f"stray title delimiter: {line!r}"
+
+
+def test_mathml_renders_as_its_tex_annotation(corpus):
+    body = corpus.text("syn_real_constructs")
+    assert "`J_{per}=T_{per}−T_0`" in body
+    # not the flattened presentation markup, and not both
+    assert "J p e r" not in body
+    assert body.count("J_{per}") == 1
+
+
+def test_mathml_without_an_annotation_still_keeps_the_formula():
+    md = convert_fragment(
+        "<p><math><mrow><msub><mi>J</mi><mi>r</mi></msub><mo>=</mo>"
+        "<mn>2</mn></mrow></math></p>")
+    assert "J r = 2" in md
+
+
+def test_inline_icon_keeps_its_identity(corpus):
+    """The icon says whether the option row is the activated or deactivated one."""
+    body = corpus.text("syn_real_constructs")
+    assert "_cds_icon_option_activated_copy" in body
+    assert "_cds_icon_option_deactivated" in body
+    # and it no longer strands the colon that followed it
+    for line in body.split("\n"):
+        assert not line.startswith(": "), f"stranded delimiter: {line!r}"
+
+
+def test_image_label_prefers_alt_but_keeps_a_differing_title():
+    from codesys_help_to_md import image_label
+    from bs4 import BeautifulSoup
+
+    def img(html):
+        return BeautifulSoup(html, "lxml").find("img")
+
+    assert image_label(img('<img alt="standard icon" title="_cds_icon_on.png">')) \
+        == "standard icon (_cds_icon_on)"
+    assert image_label(img('<img alt="_cds_icon_on.png" title="_cds_icon_on.png">')) \
+        == "_cds_icon_on"
+    assert image_label(img('<img alt="Axis dialog" src="img/axis.png">')) == "Axis dialog"
+    assert image_label(img('<img src="image/uuid-6dd8.png">')) == ""
+
+
 def test_bare_image_keeps_its_alt_text():
     md = convert_fragment('<div><img src="img/axis.png" alt="Axis dialog"></div>')
     assert "*[image: Axis dialog]*" in md

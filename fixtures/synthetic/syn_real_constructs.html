@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- synthetic fixture assembled from markup found in the real help during the
+     second sample round. Every construct here caused a defect:
+
+       * <span class="bold"><strong>…<span class="guilabel">…</span></strong></span>
+         inside a table key cell - three levels of nesting, which produced ****;
+       * <span class="formal-label"> whose only content is the ". " delimiter of an
+         auto-numbered title - chrome that is inline, so it bypassed the drop rule
+         and left a line starting with ". ";
+       * MathML with a TeX annotation - the presentation markup flattens to
+         "J p e r = T p e r - T 0" and then repeats itself as the annotation;
+       * an inline icon followed by ": label" - dropping the icon stranded the
+         colon and lost which option state the row described.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="keywords" content="V3.5.22.0">
+<title>Real constructs</title>
+</head>
+<body>
+<a class="sr-only" href="#content-wrapper">Skip to main content</a>
+<nav class="navbar"><button aria-label="Toggle navigation">Toggle navigation</button></nav>
+<ul class="breadcrumb">
+  <li><a href="../index.html">CODESYS Offline Help</a></li>
+  <li class="active">Real constructs</li>
+</ul>
+<!-- empty footer removed from here -->
+<article id="content-wrapper">
+<div class="topic-content">
+<section class="section" data-permalink="misc/syn_real_constructs.html">
+  <div class="titlepage"><div><div><h1 class="title">Real constructs</h1></div></div></div>
+
+  <div class="itemizedlist-title">
+    <span class="formal-label"><span class="formal-label-text"></span><span class="formal-label-delimiter">. </span></span>
+    <span class="formal-title">General rules:</span>
+  </div>
+
+  <p>Periodic jitter is the deviation of the cycle time T<sub>per</sub> from the
+  desired cycle time T<sub>0</sub>:</p>
+
+  <div class="equation-contents">
+    <math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>J</mi><mrow><mi>p</mi><mi>e</mi><mi>r</mi></mrow></msub><mo>=</mo><msub><mi>T</mi><mrow><mi>p</mi><mi>e</mi><mi>r</mi></mrow></msub><mo>−</mo><msub><mi>T</mi><mn>0</mn></msub></mrow><annotation encoding="TeX">J_{per}=T_{per}−T_0</annotation></semantics></math>
+  </div>
+
+  <div class="informaltable">
+  <div class="table-responsive-contents">
+  <table class="informaltable table-bordered">
+    <colgroup><col style="width:26%;"><col style="width:74%;"></colgroup>
+    <tbody>
+      <tr>
+        <td class="td"><p><span class="bold"><strong>Driver: <span class="guilabel">CmpHilscherCIFX</span></strong></span></p></td>
+        <td class="td">
+          <p>This component supports a NetX PC card. Enter the component in the
+          configuration file as follows:</p>
+          <pre class="programlisting iecst" data-language="iecst">[ComponentManager]
+Component.&lt;n&gt;=CmpHilscherCIFX</pre>
+        </td>
+      </tr>
+      <tr>
+        <td class="td"><p><span class="inlinemediaobject"><img alt="_cds_icon_delete.png" src="image/uuid-f694d2c3-65be.png" title="_cds_icon_delete.png"></span>: <span class="guilabel">Delete</span></p></td>
+        <td class="td"><p>Deletes the selected entry</p></td>
+      </tr>
+      <tr>
+        <td class="td"><p><span class="guilabel">Clipping</span></p></td>
+        <td class="td">
+          <p><span class="inlinemediaobject"><img alt="standard icon" src="image/uuid-6dd89af2-0cb2.png" title="_cds_icon_option_activated_copy.png"></span>: If you have set the <span class="guilabel">Scaling type</span> to <span class="guilabel">Fixed</span>, then only the part that fits in the frame is displayed.</p>
+          <p><span class="inlinemediaobject"><img alt="standard icon" src="image/uuid-6dd89af2-0cb2.png" title="_cds_icon_option_deactivated.png"></span>: The whole visualization is scaled to the frame.</p>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+  </div>
+</section>
+</div>
+</article>
+<footer class="footer"><div class="footer-content">
+  <p>CODESYS GmbH, Memminger Stra&#223;e 151, 87439 Kempten, Germany</p>
+  <p>We software Automation.</p>
+</div></footer>
+</body>
+</html>

@@ -158,8 +158,9 @@ in the help itself, are counted in the stats instead), topics much shorter than 
 source text, tag-like text that might be legal ST (`x <a AND b>`), and **markup the
 renderer has no rule for**.
 That last one is the deliberate loud-not-silent mechanism: this converter has seen a few
-dozen of the ~4,000 pages, so anything it does not recognise is recorded with the files
-it appeared in instead of quietly flattening.
+hundred of the ~4,000 pages, so anything it does not recognise is recorded with the
+files it appeared in instead of quietly flattening. It is what surfaced the MathML in
+the jitter-definition topics.
 
 **Section 4 — Coverage.** Source `.htm*` count vs converted vs skipped vs failed, plus
 **every skip reason with example files and their `<title>`**. A gap is expected —
@@ -217,6 +218,32 @@ Sending the whole thing by hand instead:
 ---
 
 ## Converter changes
+
+### From the second sample round (219 pages, all nine reference areas)
+
+* **`****` again, in 30 topics.** The first fix covered the inline path; the wrap also
+  happens when a table row is keyed on its first cell, and on definition-list terms,
+  table captions, admonition labels and index entries. Every bold wrap now goes through
+  one function. The trigger was real markup:
+  `<span class="bold"><strong>Driver: <span class="guilabel">CmpHilscherCIFX</span></strong></span>`
+  — three levels of nesting inside a key cell.
+* **MathML.** The "markup the renderer has no rule for" section reported `<math>` in the
+  task-configuration jitter page. Presentation MathML flattens to `J p e r = T p e r − T 0`
+  and *then* repeats itself, because Paligo appends the TeX the formula was authored
+  from. The TeX annotation is now what gets emitted: `` `J_{per}=T_{per}−T_0` ``.
+* **Inline chrome bypassed the drop rule** — a regression from the inline-run change.
+  `<span class="formal-label">`, which holds only the ". " delimiter of an auto-numbered
+  title, was being treated as inline content and left lines starting with ". ".
+* **186 inline icons were silently dropped across 51 pages**, 59 of them stranding the
+  colon that followed (`: Delete`, `: If you have set the Scaling type to Fixed…`). In
+  the dialog references the icon *is* the fact — it says whether the row describes the
+  activated or the deactivated option, and two rows were indistinguishable without it.
+  Inline images now render like block ones, labelled from `alt` plus the `title`
+  filename when they differ: `*[image: standard icon (_cds_icon_option_activated_copy)]*`.
+
+All 219 pages now convert with a clean PASS and an empty review section, and the
+constructs above are pinned by `fixtures/synthetic/syn_real_constructs.html`, which is
+assembled from the real markup that caused each one.
 
 ### From the first real run (200-topic sample, 4084-page help)
 
@@ -300,7 +327,7 @@ python -m pip install pytest
 python -m pytest
 ```
 
-188 tests, all offline, ~2 seconds. They cover:
+195 tests, all offline, ~2 seconds. They cover:
 
 * **invariants** — operators verbatim, no entities, no chrome, provenance present,
   library links keyed to their library, code fences balanced, admonitions intact;
@@ -334,6 +361,9 @@ fixtures/
     syn_admonitions.html               note / tip / warning, definition list
     syn_not_a_topic.html               scaffolding page, must be skipped with a reason
     syn_unknown_markup.html            markup with no rule, must be reported not dropped
+    syn_real_constructs.html           markup lifted from real pages that broke it:
+                                       triple-nested bold in a key cell, inline chrome
+                                       spans, MathML with a TeX annotation, inline icons
 ```
 
 ⚠️ The two top-level fixtures are **structural reconstructions** I built from the
@@ -363,13 +393,14 @@ Committed here: the three scripts, the fixtures, the tests, two example outputs.
 
 Stated plainly, because a documented limitation is cheap and a silent one is not:
 
-* **The renderer has been exercised on the fixtures and on 14 real pages** — the ST
-  expression reference, the `REAL_TO_*` matrix, SFC implicit variables, task
-  configuration, the implicit check POUs, the data-type reference and the attribute
-  pragma list among them. That is 14 of ~4,000. The compile-error catalogue and the
-  Standard/Util function-block reference are still unseen. This stays by design — I would
-  rather report an unknown construct than guess at it — so expect the full run to surface
-  more in the report's section 3.
+* **The renderer has been exercised on the fixtures and on 233 real pages** across all
+  nine reference areas — the compile-error catalogue (`_cds_error_c####`, one page per
+  code), the ST reference, the `REAL_TO_*` matrix, SFC implicit variables, task
+  configuration, the implicit check POUs, data types and attribute pragmas. That is
+  still 233 of ~4,000, and the areas were sampled 25 pages deep, so the long tail is
+  unseen. This stays by design — I would rather report an unknown construct than guess at
+  it — so expect the full run to surface more in the report's section 3. That mechanism
+  has now paid for itself twice: it is what found the MathML.
 * **Windows behaviour is untested by me.** The long-path and console-encoding defences
   are written from the failure modes, not from a failing run; their *decisions* are unit
   tested, their platform behaviour is not. Your sample run reported no path-length
