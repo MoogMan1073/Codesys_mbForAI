@@ -266,6 +266,42 @@ def href_to_md(href: str) -> str:
 # inline rendering
 # --------------------------------------------------------------------------- #
 
+CODE_SPAN_SPLIT_RE = re.compile(r"(`+[^`]*`+)")
+
+
+def separate_bold_runs(text: str) -> str:
+    """Turn `**a****b**` into `**a** **b**`.
+
+    Two emphasised elements side by side with no text between them close and open
+    on the same character, and `****` renders as literal asterisks. Code spans are
+    left alone: `` `****` `` there is content.
+    """
+    if "****" not in text:
+        return text
+    out = []
+    for i, seg in enumerate(CODE_SPAN_SPLIT_RE.split(text)):
+        if i % 2 == 0:                      # odd indexes are the code spans
+            while "****" in seg:
+                seg = seg.replace("****", "** **")
+        out.append(seg)
+    return "".join(out)
+
+
+def wrap_bold(text: str) -> str:
+    """Bold `text`, unless it already carries bold.
+
+    The help nests emphasis freely - `<strong>Button: <span class="guilabel">Update
+    CODESYS</span></strong>` is routine - and markdown has no nested bold, so
+    wrapping again yields `**Button: **Update CODESYS****`, which renders as
+    literal asterisks. Keeping the inner markers is the better trade: the specific
+    thing (the UI label) stays emphasised and greppable.
+    """
+    text = separate_bold_runs(text.strip())
+    if not text:
+        return ""
+    return text if "**" in text else f"**{text}**"
+
+
 def inline(node) -> str:
     """Render inline content to markdown. Never emits newlines."""
     if isinstance(node, NON_PROSE):
@@ -293,8 +329,7 @@ def inline(node) -> str:
         pad = " " if text.startswith("`") or text.endswith("`") else ""
         return f"{fence}{pad}{text}{pad}{fence}"
     if name in ("strong", "b"):
-        text = kids().strip()
-        return f"**{text}**" if text else ""
+        return wrap_bold(kids())
     if name in ("em", "i"):
         text = kids().strip()
         return f"*{text}*" if text else ""
@@ -321,11 +356,7 @@ def inline(node) -> str:
     if name == "span":
         text = kids()
         if "guilabel" in cls or "bold" in cls:
-            stripped = text.strip()
-            # avoid **bold** wrapping something already bolded by a child <strong>
-            if stripped and not stripped.startswith("**"):
-                return f"**{stripped}**"
-            return stripped
+            return wrap_bold(text)
         return text
     if name == "img":
         return ""                                   # handled at block level
@@ -333,7 +364,7 @@ def inline(node) -> str:
 
 
 def inline_of(node) -> str:
-    return squash("".join(inline(c) for c in node.children)).strip()
+    return separate_bold_runs(squash("".join(inline(c) for c in node.children)).strip())
 
 
 # --------------------------------------------------------------------------- #
@@ -784,7 +815,7 @@ def render_children(node, ctx: Ctx) -> str:
     def flush():
         if not run:
             return
-        text = squash("".join(inline(c) for c in run)).strip()
+        text = separate_bold_runs(squash("".join(inline(c) for c in run)).strip())
         run.clear()
         if text:
             parts.append(text)
@@ -858,9 +889,12 @@ def convert_page(html: str, rel_path: str, ctx: Ctx) -> dict:
                                          "footer-content", "section-nav-container"]):
         junk.decompose()
 
-    # ground truth for the "a table went missing" check in verify_corpus.py:
-    # only tables that actually carry rows count as content.
-    html_tables = sum(1 for t in content.find_all("table") if t.find("tr") is not None)
+    # Ground truth for the "a table went missing" check in verify_corpus.py. Only
+    # tables that carry rows *and text* count: Paligo positions images with a
+    # one-cell table inside div.mediaobject, and those are rendered as figures by
+    # design, so counting them would report a loss on every screenshot.
+    html_tables = sum(1 for t in content.find_all("table")
+                      if t.find("tr") is not None and t.get_text(strip=True))
     text_chars = len(squash(content.get_text(" ", strip=True)))
 
     body = render_children(content, ctx)
@@ -946,9 +980,28 @@ def matches_only(rel: str, pattern: str) -> bool:
 
 
 def top_section(rel: str) -> str:
-    """First path component - the product area a topic belongs to."""
+    """The product area a topic belongs to.
+
+    The offline help ships *flat* - one directory with several thousand files - so
+    the first path component is useless there and everything would land in one
+    bucket, which defeats both the stratified `--sample` and the per-section stats.
+    The area is in the filename prefix instead (`_cds_…`, `_sm_…`, `_visu_…`,
+    `sil3_…`), so fall back to that. A nested tree, if a future help release ships
+    one, still groups by directory.
+    """
     parts = rel.split("/")
-    return parts[0] if len(parts) > 1 else "(root)"
+    if len(parts) > 1:
+        return parts[0]
+    stem = parts[0].rsplit(".", 1)[0]
+    tokens = [t for t in stem.lstrip("_").split("_") if t]
+    if not tokens:
+        return "(other)"
+    if len(tokens) == 1 and "-" in tokens[0]:
+        return "(other)"                    # uuid-ish reused-publication pages
+    key = tokens[0]
+    if len(key) <= 1 and len(tokens) > 1:   # 'f_uml_ref_…' -> 'f_uml'
+        key = f"{key}_{tokens[1]}"
+    return key
 
 
 def select_sample(files: list[Path], src: Path, count: int) -> list[Path]:

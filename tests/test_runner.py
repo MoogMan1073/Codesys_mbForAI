@@ -202,6 +202,52 @@ def fake_tree(tmp_path, sizes: dict) -> Path:
     return root
 
 
+# --------------------------------------------------------------------------- #
+# sections
+#
+# The offline help ships flat - 4084 files in one directory - so the section a
+# topic belongs to has to come from its filename prefix, or every topic lands in
+# one bucket and both the stratified sample and the per-section stats are useless.
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("rel,expected", [
+    ("_cds_f_task_configuration.html", "cds"),
+    ("_cds_operator_real_to.html", "cds"),
+    ("_sm_basic_common_errors.html", "sm"),
+    ("_visu_elem_control_panel.html", "visu"),
+    ("sil3_other_commands.html", "sil3"),
+    ("f_uml_ref_user_commands.html", "f_uml"),
+    ("1064796-1994263-codesys-ethernetip.html", "(other)"),
+    ("softmotion/_sm_basic.html", "softmotion"),      # nested tree still wins
+])
+def test_section_of_a_flat_help_comes_from_the_filename_prefix(rel, expected):
+    assert conv.top_section(rel) == expected
+
+
+def flat_tree(tmp_path, prefixes: dict) -> Path:
+    root = tmp_path / "en"
+    root.mkdir(parents=True)
+    for prefix, n in prefixes.items():
+        for i in range(n):
+            (root / f"_{prefix}_topic{i:04d}.html").write_text("x", encoding="utf-8")
+    return root
+
+
+def test_sample_spreads_across_prefixes_of_a_flat_help(tmp_path):
+    root = flat_tree(tmp_path, {"cds": 1800, "sm": 700, "visu": 600, "ex": 300,
+                                "tm": 90, "sil3": 40, "san": 12})
+    files = conv.iter_html_files(root)
+    picked = conv.select_sample(files, root, 200)
+    sections = {conv.top_section(conv.rel_posix(p, root)) for p in picked}
+    assert sections == {"cds", "sm", "visu", "ex", "tm", "sil3", "san"}, sections
+    # and the big area does not swallow the sample
+    counts = {s: sum(1 for p in picked
+                     if conv.top_section(conv.rel_posix(p, root)) == s)
+              for s in sections}
+    assert counts["cds"] < 150, counts
+    assert counts["san"] >= 1, counts
+
+
 def test_sample_spreads_across_sections(tmp_path):
     root = fake_tree(tmp_path, {"softmotion": 500, "engineering": 900,
                                 "testmanager": 40, "runtime": 8, "misc": 2})
@@ -242,6 +288,18 @@ def test_sample_smaller_than_the_section_count(tmp_path):
     picked = conv.select_sample(files, root, 2)
     assert len(picked) == 2
     assert len({p.parent.name for p in picked}) == 2
+
+
+def test_sample_run_names_the_areas_it_covered(tmp_path, capsys):
+    """A flat help must not be reported as one 'section' per file."""
+    page = (FIXTURE_DIR / "synthetic" / "syn_pipe_table.html").read_text(encoding="utf-8")
+    root = flat_tree(tmp_path, {"cds": 40, "sm": 30, "visu": 20})
+    for f in root.glob("*.html"):
+        f.write_text(page, encoding="utf-8")
+    run_conversion.main([str(root), "-o", str(tmp_path / "s"), "--sample", "9"])
+    out = capsys.readouterr().out
+    assert "3 areas" in out, out
+    assert "cds" in out and "sm" in out and "visu" in out
 
 
 def test_sample_run_end_to_end(tmp_path):

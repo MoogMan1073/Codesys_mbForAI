@@ -233,6 +233,38 @@ def test_a_table_dropped_by_a_wrapper_class_is_counted_as_lost():
     assert ctx.unhandled[next(iter(constructs))]["kind"] == "dropped"
 
 
+def test_an_image_layout_table_is_not_counted_as_a_source_table():
+    """Paligo positions images with a one-cell table inside div.mediaobject.
+
+    Those are rendered as figures on purpose, so counting them would report a
+    lost table on every topic that contains a screenshot.
+    """
+    page, _ = convert_and_count(
+        "<p>Intro text that keeps the topic non-empty.</p>"
+        '<div class="mediaobject"><table><tbody><tr><td style="padding:0;">'
+        '<img alt="_san_rule_0013_fb.png" src="image/uuid-485e.png"/>'
+        "</td></tr></tbody></table></div>")
+    assert page["html_tables"] == 0
+    assert page["pipe_tables"] + page["block_tables"] == 0
+
+
+def test_an_image_layout_table_still_yields_the_image(corpus=None):
+    md = convert_fragment(
+        '<div class="mediaobject"><table><tbody><tr><td>'
+        '<img alt="_san_rule_0013_fb.png" src="image/uuid-485e.png"/>'
+        "</td></tr></tbody></table></div>")
+    assert "*[image: _san_rule_0013_fb.png]*" in md
+
+
+def test_a_table_with_text_inside_a_mediaobject_is_still_counted():
+    """Only the text-free layout case is exempt; real content is not."""
+    page, _ = convert_and_count(
+        "<p>Intro text that keeps the topic non-empty.</p>"
+        '<div class="mediaobject"><table><tbody><tr><td>Real caption text</td>'
+        "</tr></tbody></table></div>")
+    assert page["html_tables"] == 1
+
+
 def test_an_empty_table_is_not_counted_as_a_lost_table():
     page, _ = convert_and_count(
         "<p>Intro text that keeps the topic non-empty.</p>"
