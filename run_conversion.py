@@ -282,7 +282,7 @@ def main(argv=None) -> int:
 
     # 4. select ------------------------------------------------------------- #
     from codesys_help_to_md import (LONG_PATH_ADVICE, MANIFEST_NAME, convert_tree,
-                                    matches_only, rel_posix, select_sample)
+                                    matches_only, rel_posix, select_sample, top_section)
 
     found = len(files)
     if args.only:
@@ -294,9 +294,12 @@ def main(argv=None) -> int:
         emit(f"--only {args.only!r}: {len(files)} files match")
     if args.sample:
         files = select_sample(files, src, args.sample)
-        sections = sorted({rel_posix(f, src).split("/")[0] for f in files})
+        # by product area, which for the flat help is the filename prefix - not by
+        # directory, or a flat help reports one "section" per file
+        sections = sorted({top_section(rel_posix(f, src)) for f in files})
         emit(f"--sample {args.sample}: {len(files)} topics across "
-             f"{len(sections)} sections")
+             f"{len(sections)} areas ({', '.join(sections[:8])}"
+             f"{', …' if len(sections) > 8 else ''})")
 
     # 5. convert ------------------------------------------------------------ #
     emit("")

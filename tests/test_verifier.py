@@ -204,14 +204,53 @@ def test_long_path_failures_fail(corpus_dir):
 # checks that report but do not fail
 # --------------------------------------------------------------------------- #
 
+def add_page(corpus_dir, md: str, text_chars: int):
+    """Register a topic in the manifest with a given source-text length."""
+    path = corpus_dir / verify_corpus.MANIFEST_NAME
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["pages"].append({"md": md, "src": md.replace(".md", ".html"),
+                              "section": "st", "title": "T", "version": "V1",
+                              "crumbs": [], "html_tables": 0, "pipe_tables": 0,
+                              "block_tables": 0, "text_chars": text_chars,
+                              "md_chars": 100})
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+
 def test_near_empty_topic_is_reported_but_not_fatal(corpus_dir):
     (corpus_dir / "st" / "tiny.md").write_text(
         "# Tiny\n\n> **Source:** `st/tiny.html`\n", encoding="utf-8")
+    add_page(corpus_dir, "st/tiny.md", text_chars=4000)      # source had real text
     code, rep, text = run(corpus_dir)
     assert code == 0
     assert rep.get("near_empty").count == 1
     assert "st/tiny.md" in "\n".join(rep.get("near_empty").hits)
     assert "## 3. Review" in text
+
+
+def test_a_landing_page_is_not_reported_as_near_empty(corpus_dir):
+    """Many CODESYS topics are a heading plus an empty 'In this section' div.
+
+    Nothing was dropped, so listing them next to real content loss would train
+    the reader to ignore the check.
+    """
+    (corpus_dir / "st" / "landing.md").write_text(
+        "# Window\n\n> **Source:** `st/landing.html`\n", encoding="utf-8")
+    add_page(corpus_dir, "st/landing.md", text_chars=6)      # source is a stub too
+    code, rep, text = run(corpus_dir)
+    assert code == 0
+    assert rep.get("near_empty").count == 0
+    assert "section landing pages" in text
+    assert "landing page" in rep.get("near_empty").note
+
+
+def test_near_empty_without_a_manifest_still_reports(corpus_dir):
+    (corpus_dir / "st" / "tiny.md").write_text(
+        "# Tiny\n\n> **Source:** `st/tiny.html`\n", encoding="utf-8")
+    (corpus_dir / verify_corpus.MANIFEST_NAME).unlink()
+    code, rep, _ = run(corpus_dir)
+    assert code == 0
+    assert rep.get("near_empty").count == 1
+    assert "no manifest" in rep.get("near_empty").note
 
 
 def test_unknown_markup_is_reported_but_not_fatal(corpus_dir):
@@ -263,6 +302,22 @@ def test_html_inside_a_code_block_is_not_reported(corpus_dir):
     assert code == 0, "\n".join(rep.get("html_tags").hits)
 
 
+def test_placeholders_in_inline_code_are_not_reported_as_tags(corpus_dir):
+    """The CNC reference writes `G54 I<i> J<j> K<k>`; that is content."""
+    spoil(corpus_dir, "\nSyntax: `G54 I<i> J<j> K<k>`\n")
+    code, rep, _ = run(corpus_dir)
+    assert code == 0
+    assert rep.get("html_tags").count == 0
+    assert rep.get("html_tags_ambiguous").count == 0
+
+
+def test_a_tag_outside_the_code_span_on_the_same_line_is_still_reported(corpus_dir):
+    spoil(corpus_dir, '\nSyntax: `G54 I<i>` and <div class="leak">x</div>\n')
+    code, rep, _ = run(corpus_dir)
+    assert code != 0
+    assert rep.get("html_tags").count == 1
+
+
 def test_fence_inside_an_admonition_is_balanced(corpus_dir):
     spoil(corpus_dir, "\n> **Tip**\n>\n> ```st\n> a := 1;\n> ```\n")
     code, rep, _ = run(corpus_dir)
@@ -293,7 +348,7 @@ def test_missing_manifest_degrades_gracefully(corpus_dir):
 def test_stats_report_versions_and_sections(corpus_dir):
     _, _, text = run(corpus_dir)
     assert "V3.5.20.0" in text
-    assert "Topics per top-level section" in text
+    assert "Topics per product area" in text
 
 
 def test_standalone_cli_returns_nonzero_on_failure(corpus_dir):

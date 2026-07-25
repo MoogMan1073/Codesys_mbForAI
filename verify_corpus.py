@@ -24,7 +24,9 @@ any corpus, converted whenever, by whatever version of the script:
   malformed emphasis     '****' - usually a bold span that closed twice
   unbalanced fences      an odd number of ``` in a file swallows the rest of it
   missing provenance     every topic must still say where it came from
-  near-empty topics      < 300 bytes means the content selector matched nothing
+  near-empty topics      < 300 bytes; with the manifest, only those whose source
+                         topic was longer (many CODESYS topics are section landing
+                         pages that are empty in the help itself)
 
 *Manifest checks* additionally read _conversion_manifest.json, written by the
 converter, and cover the failures that markdown alone cannot show:
@@ -32,8 +34,8 @@ converter, and cover the failures that markdown alone cannot show:
   coverage               source .htm* vs converted vs skipped vs failed, with the
                          skip reasons - a large unexplained gap means the content
                          selector failed on a page template we have not seen
-  lost tables            the page's HTML had a <table> with rows but the markdown
-                         has neither a pipe table nor a keyed block: a reference
+  lost tables            the page's HTML had more text-bearing <table>s than the
+                         markdown has pipe tables plus keyed blocks: a reference
                          table went missing, which is the worst silent failure
   content shrinkage      markdown much shorter than the source topic's own text
   unknown markup         elements the renderer has no rule for
@@ -148,6 +150,9 @@ ANCHOR_HREF_RE = re.compile(r"<a\s[^<>]*href\s*=", re.I)
 HARD_PATTERNS = (ANCHOR_HREF_RE, HARD_TAG_RE, ATTR_TAG_RE, CLOSE_TAG_RE)
 
 BAD_EMPHASIS_RE = re.compile(r"\*{4}")
+
+#: `inline code`, which is content and not subject to the tag checks
+CODE_SPAN_RE = re.compile(r"(`+)[^`]*\1")
 
 # leading '>' so fences inside an admonition blockquote are tracked too
 FENCE_RE = re.compile(r"^[ \t>]*(`{3,})(.*)$")
@@ -284,7 +289,8 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
         "Extracts get cited by help path, so `**Source:**` must survive on every page.")
     empty = report.check(
         "near_empty", f"Near-empty topics (< {NEAR_EMPTY_BYTES} bytes)", False,
-        "Usually means content was dropped rather than that the topic is short.")
+        "Content was dropped, or the source topic really is that short. The "
+        "manifest tells the two apart; see the note under this check.")
 
     files = corpus_files(corpus)
     sections: dict[str, int] = {}
@@ -294,6 +300,10 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
     keyed_blocks = 0
     operator_files = 0
     largest: list[tuple[int, str]] = []
+    # filled in by classify_near_empty() once the manifest is known: whether a
+    # short topic is short because we dropped its content or because the source
+    # topic is a section landing page with no body of its own
+    near_empty: list[tuple[str, int]] = []
 
     for path in files:
         rel = path.relative_to(corpus).as_posix()
@@ -305,7 +315,7 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
         largest.append((size, rel))
 
         if size < NEAR_EMPTY_BYTES:
-            empty.add(f"{rel}: {size} bytes")
+            near_empty.append((rel, size))
         if not SOURCE_RE.search(text):
             provenance.add(rel)
         m = VERSION_RE.search(text)
@@ -343,15 +353,17 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
             if BAD_EMPHASIS_RE.search(line):
                 emphasis.add(f"{rel}:{n}: {line.strip()[:90]!r}")
 
-            # Code blocks legitimately contain '<', '>' and even HTML examples (the
-            # web-visualization topics quote markup), so tag leakage is only
-            # checked in prose.
+            # Code legitimately contains '<', '>' and even HTML examples (the
+            # web-visualization topics quote markup, and the CNC reference writes
+            # placeholders like `G54 I<i> J<j>`), so tag leakage is only checked in
+            # prose: outside fenced blocks and outside inline code spans.
             if in_fence is None:
-                hm = next((m for m in (p.search(line) for p in HARD_PATTERNS) if m), None)
+                prose = CODE_SPAN_RE.sub(" ", line)
+                hm = next((m for m in (p.search(prose) for p in HARD_PATTERNS) if m), None)
                 if hm:
                     hardtags.add(f"{rel}:{n}: {hm.group(0)!r} in {line.strip()[:90]!r}")
                 else:
-                    sm = SOFT_TAG_RE.search(line)
+                    sm = SOFT_TAG_RE.search(prose)
                     if sm:
                         softtags.add(f"{rel}:{n}: {sm.group(0)!r} in "
                                      f"{line.strip()[:90]!r}")
@@ -360,6 +372,7 @@ def scan_markdown(corpus: Path, report: Report) -> dict:
     return {
         "files": len(files),
         "bytes": total_bytes,
+        "near_empty": near_empty,
         "sections": sections,
         "versions": versions,
         "pipe_tables_md": pipe_tables,
@@ -459,6 +472,39 @@ def scan_manifest(manifest: dict | None, report: Report, corpus: Path) -> dict:
     }
 
 
+def classify_near_empty(report: Report, md_stats: dict, manifest: dict | None) -> int:
+    """Fill in the near-empty check, telling dropped content from real stubs.
+
+    Many CODESYS topics are pure section landing pages: the source body is a
+    heading and an *empty* "In this section" div that the help populates from
+    toc.html at runtime. Those convert to a title plus provenance and nothing
+    else, which is correct - and reporting them next to genuine content loss
+    trains the reader to ignore the check. So a short topic only counts when its
+    source carried real text.
+    """
+    check = report.get("near_empty")
+    source_chars = {}
+    if manifest:
+        source_chars = {p.get("md"): p.get("text_chars", 0)
+                        for p in manifest.get("pages", [])}
+    stubs = 0
+    for rel, size in md_stats.get("near_empty", []):
+        src_chars = source_chars.get(rel)
+        if src_chars is not None and src_chars < NEAR_EMPTY_BYTES:
+            stubs += 1                     # the source topic is a stub as well
+            continue
+        detail = f" (source topic had {src_chars} chars of text)" if src_chars else ""
+        check.add(f"{rel}: {size} bytes{detail}")
+    if stubs:
+        check.note = (f"{stubs} further topic(s) are short because the source topic is "
+                      f"a section landing page with no body of its own - nothing was "
+                      f"dropped, so they are not listed.")
+    elif not manifest and md_stats.get("near_empty"):
+        check.note = ("no manifest, so these could not be checked against the source "
+                      "topic length; some may be section landing pages.")
+    return stubs
+
+
 def _section_counts(pages: list[dict]) -> dict:
     out: dict[str, int] = {}
     for p in pages:
@@ -549,6 +595,9 @@ def build_report(corpus: Path, report: Report, md_stats: dict, mf_stats: dict,
             add(f"- {h}")
         if c.count > len(c.hits):
             add(f"- … and {c.count - len(c.hits)} more")
+        if c.note:
+            add("")
+            add(c.note)
         add("")
 
     # ---- 3. review --------------------------------------------------------- #
@@ -568,6 +617,9 @@ def build_report(corpus: Path, report: Report, md_stats: dict, mf_stats: dict,
             add(f"- {h}")
         if c.count > len(c.hits):
             add(f"- … and {c.count - len(c.hits)} more")
+        if c.note:
+            add("")
+            add(c.note)
         add("")
     skipped_checks = [c for c in report.checks if c.skipped]
     if skipped_checks:
@@ -632,6 +684,9 @@ def build_report(corpus: Path, report: Report, md_stats: dict, mf_stats: dict,
         f"{md_stats['keyed_blocks_md']} keyed-block lines")
     add(f"- topics containing IEC operators (`<=`, `<>`, `:=`, …): "
         f"{md_stats['operator_files']}")
+    if md_stats.get("landing_pages"):
+        add(f"- section landing pages (a title and no body in the source, so the "
+            f"markdown is a title too): {md_stats['landing_pages']}")
     if mf_stats.get("duration_s") is not None:
         add(f"- conversion took {mf_stats['duration_s']}s")
     add("")
@@ -654,9 +709,9 @@ def build_report(corpus: Path, report: Report, md_stats: dict, mf_stats: dict,
 
     sections = mf_stats.get("sections") or md_stats.get("sections") or {}
     if sections:
-        add("### Topics per top-level section")
+        add("### Topics per product area")
         add("")
-        add("| Section | Topics |")
+        add("| Area | Topics |")
         add("|---|---|")
         for s, n in sorted(sections.items(), key=lambda kv: -kv[1]):
             add(f"| {s} | {n} |")
@@ -704,6 +759,7 @@ def verify(corpus: Path, report_path: Path | None = None) -> tuple[int, Report, 
     md_stats = scan_markdown(corpus, rep)
     manifest = load_manifest(corpus)
     mf_stats = scan_manifest(manifest, rep, corpus)
+    md_stats["landing_pages"] = classify_near_empty(rep, md_stats, manifest)
     text = build_report(corpus, rep, md_stats, mf_stats, manifest is not None)
     out = report_path or (corpus / REPORT_NAME)
     write_text(out, text)

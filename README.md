@@ -23,21 +23,26 @@ python -m pip install beautifulsoup4 lxml
 verified in well under a minute:
 
 ```
-python run_conversion.py "C:\path\to\CODESYS Help" --sample 200
+python run_conversion.py "C:\ProgramData\CODESYS\Offline Help\en" --sample 200
 ```
 
 Then the full corpus:
 
 ```
-python run_conversion.py "C:\path\to\CODESYS Help"
+python run_conversion.py "C:\ProgramData\CODESYS\Offline Help\en"
 ```
 
 That is the whole interface. No other flags are needed for the normal case.
 
-If `python` is not on your PATH, `py -3 run_conversion.py …` works identically. Point the
-command at the folder holding the extracted help — the one whose subfolders contain the
-topic pages (`softmotion\`, `testmanager\`, …). Pointing one level too high is fine; the
-scan is recursive.
+If `python` is not on your PATH, `py -3 run_conversion.py …` works identically. That
+path is where the offline help installs; if yours is elsewhere, point at the folder
+holding the topic pages. Pointing one level too high is fine — the scan is recursive.
+
+The help ships **flat**: ~4,000 `.htm` files in one directory, with the product area in
+the filename prefix (`_cds_…` engineering, `_sm_…` SoftMotion, `_visu_…` visualization,
+`_tm_…` Test Manager, `sil3_…`, and so on). The tooling groups by that prefix, so
+`--sample` covers small areas instead of drowning in the biggest one, and the report's
+per-area stats mean something.
 
 ### What it does, in order
 
@@ -61,8 +66,8 @@ honest estimator: it prints its own rate, and the full run shows a live ETA.
 
 | Flag | Why |
 |---|---|
-| `--sample N` | ~N topics spread across top-level sections (not the first N alphabetically — those all land in one product area) |
-| `--only GLOB` | convert one area, e.g. `--only "softmotion/*"`, `--only "*_st_*"`, `--only "*error*"` |
+| `--sample N` | ~N topics spread across product areas (not the first N alphabetically — those all land in one area) |
+| `--only GLOB` | convert one area, e.g. `--only "_cds_sfc_*"`, `--only "*_st_*"`, `--only "*error*"` |
 | `-o DIR` | output directory (default: `.\output\corpus`, or `.\output\sample`) |
 | `--table-mode` | `auto` (default) / `pipe` / `blocks` — **leave it on `auto`**, see below |
 | `--keep-images` | emit `![alt](path)` instead of an `*[image: caption]*` placeholder |
@@ -81,25 +86,26 @@ python verify_corpus.py .\output\corpus
 
 ```
 output\corpus\
-  softmotion\_sm_basic_common_errors.md      one .md per help topic, same tree shape
-  testmanager\_tm_test_action_….md
+  _sm_basic_common_errors.md                 one .md per help topic, same layout as the help
+  _cds_sfc_implicit_variables.md
   _INDEX.md                                  one greppable line per topic
   _conversion_manifest.json                  machine-readable record of the run
   CONVERSION_REPORT.md                       the verdict
 ```
 
-Every topic starts with its title and a provenance header:
+Every topic starts with its title and a provenance header — the help path comes from the
+breadcrumb, so the hierarchy the flat filenames lack is still there to cite:
 
 ```markdown
 # Common Errors
 
 > **Help path:** CODESYS Offline Help › SoftMotion › … › Diagnosis › Common Errors
-> **Source:** `softmotion/_sm_basic_common_errors.html` · **Version:** V4.20.0.0
+> **Source:** `_sm_basic_common_errors.html` · **Version:** V4.20.0.0
 ```
 
 Two full examples of converted output are in [`examples/`](examples/). They were
 generated before the renderer fixes listed under
-[Converter changes](#converter-changes-in-this-pass), so regenerating them will show
+[Converter changes](#converter-changes), so regenerating them will show
 small differences — that is the point: generated markdown is disposable, the script is
 the artefact.
 
@@ -142,16 +148,18 @@ file and line:
 | Raw HTML tags | Markup the renderer did not handle. |
 | Malformed emphasis / unbalanced fences | Formatting damage; an unclosed ``` swallows the rest of a file. |
 | Missing provenance header | A topic cannot be cited. |
-| **Topics whose table did not survive** | The source HTML had a `<table>` with rows and the markdown has neither a pipe table nor a keyed block. **This is the one to care about most** — a lost reference table leaves plausible prose behind, so nothing else would catch it. |
+| **Topics that lost a table** | The source HTML had more text-bearing `<table>`s than the markdown has pipe tables plus keyed blocks. **This is the one to care about most** — a lost reference table leaves plausible prose behind, so nothing else would catch it. Image-layout tables (`div.mediaobject`) are excluded; they are rendered as figures on purpose. |
 | Per-file conversion errors | A page raised; it produced no markdown at all. |
 | Windows path length | See below. |
 
-**Section 3 — Review.** Not failures, but worth a look: near-empty topics (< 300 bytes,
-usually means content was dropped), topics much shorter than their source text, tag-like
-text that might be legal ST (`x <a AND b>`), and **markup the renderer has no rule for**.
-That last one is the deliberate loud-not-silent mechanism: this converter has only ever
-been exercised on a handful of pages, so anything it does not recognise is recorded with
-the files it appeared in instead of quietly flattening.
+**Section 3 — Review.** Not failures, but worth a look: near-empty topics (< 300 bytes
+**whose source topic had more text than that** — section landing pages, which are empty
+in the help itself, are counted in the stats instead), topics much shorter than their
+source text, tag-like text that might be legal ST (`x <a AND b>`), and **markup the
+renderer has no rule for**.
+That last one is the deliberate loud-not-silent mechanism: this converter has seen a few
+dozen of the ~4,000 pages, so anything it does not recognise is recorded with the files
+it appeared in instead of quietly flattening.
 
 **Section 4 — Coverage.** Source `.htm*` count vs converted vs skipped vs failed, plus
 **every skip reason with example files and their `<title>`**. A gap is expected —
@@ -161,7 +169,7 @@ sharing one skip reason means the content selector failed on a page template, wh
 the worst-case silent failure this whole report exists to catch.
 
 **Section 5 — Stats.** Topic count, corpus size, pipe vs keyed-block table counts,
-product-version range, topics per top-level section, largest topics.
+product-version range, topics per product area, largest topics.
 
 **Section 6 — What to send back.**
 
@@ -173,7 +181,20 @@ I have only ever seen two help pages, so the topics your team cares most about m
 markup neither of them hits. I deliberately did **not** guess at that markup. Instead the
 converter records anything it does not recognise, and the verifier reports it.
 
-Send:
+There is a script for exactly this. It copies the pages named in the report, plus a
+capped sample of each reference area, into one folder:
+
+```
+collect_samples.bat "C:\ProgramData\CODESYS\Offline Help\en" --zip
+```
+
+(or `python collect_samples.py "<HELP_DIR>" --zip` — the `.bat` is just a wrapper that
+finds a Python). It writes `.\samples\` plus `_COLLECTED.md` recording which area each
+file came from, and never touches the help directory. Useful flags: `--corpus
+output\corpus` to include each page's converted `.md` next to its source,
+`--max-per-area 40` to widen it, `--pattern "*foo*"` to add an area.
+
+Sending the whole thing by hand instead:
 
 1. `CONVERSION_REPORT.md` (the whole file);
 2. any source `.html` named in the report's sections 2 and 3;
@@ -195,10 +216,42 @@ Send:
 
 ---
 
-## Converter changes in this pass
+## Converter changes
 
-Building the fixtures turned up four real rendering defects. All four are now pinned by
-tests:
+### From the first real run (200-topic sample, 4084-page help)
+
+The sample run found two must-be-zero failures. One was a real defect, one was a bad
+check:
+
+* **`****` in 10 topics — real defect.** The help nests emphasis freely
+  (`<strong>Button: <span class="guilabel">Update CODESYS</span></strong>`) and markdown
+  has no nested bold, so the second wrap produced literal asterisks. Bold is no longer
+  applied to content that already carries bold — the inner, more specific label keeps its
+  emphasis — and two adjacent bold runs are separated rather than fused into `****`.
+* **"Topics that lost a table" ×5 — false positive, check fixed.** Every one was a
+  one-cell layout table inside `div.mediaobject` that Paligo uses to position a
+  screenshot; they were correctly rendered as image placeholders. Only tables that carry
+  *text* now count as source tables.
+* **13 "near-empty topics" — not a defect.** These are section landing pages whose
+  source body is a heading and an *empty* "In this section" div that the help fills in
+  from `toc.html` at runtime. Nothing was dropped. The verifier now checks a short topic
+  against its source text length and reports genuine loss separately from stubs, which
+  are counted in the stats instead.
+* **`<i>` flagged in `` `G54 I<i> J<j> K<k>` `` — false positive, check fixed.** Inline
+  code spans are content, and are now exempt from the tag scan like fenced blocks
+  already were.
+* **The help ships flat** — 4084 files in one directory — so every topic landed in a
+  single `(root)` section, which made the per-section stats useless and left `--sample`
+  with nothing to stratify by. The area now comes from the filename prefix (`_cds_`,
+  `_sm_`, `_visu_`, `sil3_`, …) when the tree is flat, so a sample covers small areas
+  instead of drowning in the biggest one.
+
+After these changes the 14 real pages you sent convert with a clean PASS and nothing in
+the review section.
+
+### From building the fixtures
+
+Four rendering defects, all pinned by tests:
 
 * **Inline content interleaved with text was split into separate blocks.** A cell like
   `Cannot convert <code>&lt;type&gt;</code> to <code>&lt;type&gt;</code>` came out as
@@ -247,7 +300,7 @@ python -m pip install pytest
 python -m pytest
 ```
 
-144 tests, all offline, ~1 second. They cover:
+188 tests, all offline, ~2 seconds. They cover:
 
 * **invariants** — operators verbatim, no entities, no chrome, provenance present,
   library links keyed to their library, code fences balanced, admonitions intact;
@@ -259,8 +312,10 @@ python -m pytest
   false-positive cases: `position <= limit` in prose and `<div>` inside a fenced code
   block must *not* be reported;
 * **the runner** — preflight accepts the fixtures and rejects non-help directories,
-  sampling spreads across sections and is deterministic, `--only` matching, the
-  output-directory guard, UTF-8 I/O, and the long-path detection.
+  sampling spreads across areas of a *flat* help and is deterministic, `--only`
+  matching, the output-directory guard, UTF-8 I/O, and the long-path detection;
+* **the collector** — report-named pages are always taken and never capped, each
+  reference area is represented, unrelated pages are left behind.
 
 Tests assert on invariants, never on whole-file output, so a legitimate rendering
 improvement does not have to fight the suite.
@@ -308,13 +363,21 @@ Committed here: the three scripts, the fixtures, the tests, two example outputs.
 
 Stated plainly, because a documented limitation is cheap and a silent one is not:
 
-* **The renderer has only been exercised on the fixtures.** Everything in the eight areas
-  listed above is unverified against real markup. This is by design — I would rather
-  report an unknown construct than guess at it — but it means the first real run is
-  expected to surface work in the report's section 3.
+* **The renderer has been exercised on the fixtures and on 14 real pages** — the ST
+  expression reference, the `REAL_TO_*` matrix, SFC implicit variables, task
+  configuration, the implicit check POUs, the data-type reference and the attribute
+  pragma list among them. That is 14 of ~4,000. The compile-error catalogue and the
+  Standard/Util function-block reference are still unseen. This stays by design — I would
+  rather report an unknown construct than guess at it — so expect the full run to surface
+  more in the report's section 3.
 * **Windows behaviour is untested by me.** The long-path and console-encoding defences
   are written from the failure modes, not from a failing run; their *decisions* are unit
-  tested, their platform behaviour is not.
+  tested, their platform behaviour is not. Your sample run reported no path-length
+  failures, so the flat help layout appears to keep well clear of `MAX_PATH`.
+* **`collect_samples.bat` is a wrapper, not the logic.** I cannot run a `.bat` or `.ps1`
+  here, so the collector is Python (covered by tests) and the batch file only locates a
+  Python interpreter. If the wrapper misbehaves, run `python collect_samples.py …`
+  directly — same arguments.
 * **Images are placeholders by default.** `*[image: caption]*` keeps the caption text
   searchable; `--keep-images` emits real links but the corpus then depends on the help's
   image files.

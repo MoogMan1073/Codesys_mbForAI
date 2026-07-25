@@ -245,6 +245,34 @@ def test_a_page_that_renders_to_nothing_is_skipped_not_stubbed():
     assert "Ghost" in excinfo.value.detail
 
 
+# --------------------------------------------------------------------------- #
+# nested emphasis - the help nests <strong> and span.guilabel freely, and
+# markdown has no nested bold
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("html", [
+    '<p><strong>Button: <span class="guilabel">Update CODESYS</span></strong></p>',
+    '<p><span class="guilabel">Button: <strong>Update CODESYS</strong></span></p>',
+    '<p><strong><span class="guilabel">Update CODESYS</span></strong></p>',
+    '<p><strong>Times<span class="guilabel">Minimum active</span>'
+    '<span class="guilabel">Maximum active</span></strong></p>',
+])
+def test_nested_bold_never_produces_four_asterisks(html):
+    md = convert_fragment(html)
+    assert "****" not in md, md
+
+
+def test_nested_bold_keeps_the_inner_label_emphasised():
+    md = convert_fragment(
+        '<p><strong>Button: <span class="guilabel">Update CODESYS</span></strong></p>')
+    assert "**Update CODESYS**" in md
+
+
+def test_plain_bold_still_bolds():
+    md = convert_fragment("<p><strong>Just bold</strong> and <em>italic</em>.</p>")
+    assert "**Just bold**" in md and "*italic*" in md
+
+
 def test_nested_lists_indent_two_spaces_per_level():
     """Four spaces per level would make level three read as a code block."""
     md = convert_fragment("""
