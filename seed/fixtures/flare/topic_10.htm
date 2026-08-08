@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html xmlns:MadCap="http://www.madcapsoftware.com/Schemas/MadCap.xsd">
+<head><meta charset="utf-8"><meta name="generator" content="MadCap Flare 2024">
+<meta name="product-version" content="V12.4.1"><title>Bus cycle task</title>
+<link href="../Resources/Stylesheets/main.css" rel="stylesheet"></head>
+<body>
+<div class="nav-top"><a href="../Default.htm">Home</a>
+  <span class="search-box">Search this help</span>
+  <span class="nav-toggle">Show navigation</span></div>
+<div class="MCBreadcrumbsBox_0 breadcrumbs">
+  <a href="../Default.htm" class="MCBreadcrumbsLink">ACME Controller Help</a>
+  <span class="MCBreadcrumbsDivider"> &gt; </span>
+  <a href="index.htm" class="MCBreadcrumbsLink">Diagnostics</a>
+  <span class="MCBreadcrumbsDivider"> &gt; </span>
+  <span class="MCBreadcrumbs">Bus cycle task</span></div>
+<div class="body-container"><div class="main-section"><div class="body">
+  <h1>Bus cycle task</h1>
+  <p class="Body">The bus cycle task determines when input and output images are exchanged with the fieldbus. Choosing the wrong task adds a full cycle of latency.</p>
+  <div class="note"><p><span class="noteInDiv">Note:</span> The default is the task with the shortest interval.</p></div>
+  <div class="warning"><p><span class="warningInDiv">Warning:</span> Changing
+     <span class="Code">nBusTask</span> at runtime stops the task.</p></div>
+  <table class="TableStyle-Basic" cellspacing="0">
+    <col style="width: 30%"><col style="width: 70%">
+    <thead><tr class="TableStyle-Basic-Head"><th>Parameter</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><span class="Code">nBusTask</span></td><td>The bus cycle task determines when input and output images are exchanged with the fieldbus</td></tr>
+      <tr><td><span class="Code">bEnable</span></td><td>Enables the block</td></tr>
+    </tbody>
+  </table>
+  <pre class="codeSample" xml:space="preserve">IF nBusTask &lt;= 0 THEN
+    bError := TRUE;
+END_IF</pre>
+</div></div></div>
+<div class="footer-block"><p>&#169; ACME Automation GmbH. All rights reserved.</p>
+  <p>Documentation build 2024.3 &#8212; support@acme.example</p></div>
+</body></html>

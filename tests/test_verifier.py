@@ -318,6 +318,104 @@ def test_a_tag_outside_the_code_span_on_the_same_line_is_still_reported(corpus_d
     assert rep.get("html_tags").count == 1
 
 
+# --------------------------------------------------------------------------- #
+# false positives seen on the full 4084-page run. Each of these failed the whole
+# run on content that had converted correctly.
+# --------------------------------------------------------------------------- #
+
+def test_angle_bracket_placeholders_are_not_reported_as_markup(corpus_dir):
+    """The help writes placeholders as `<object>`, `<var>`, `<i>`, `<type>`."""
+    spoil(corpus_dir, "\n" + "\n".join([
+        "For more information, see: [<object> Permissions](_cas_dlg.md)",
+        "**Access to VAR_IN_OUT <var> forbidden**",
+        "- **Area <i>**: Memory areas of the PLC, starts at `Area 0`.",
+        "Cannot convert `<type 1>` to `<type 2>`",
+    ]) + "\n")
+    code, rep, _ = run(corpus_dir)
+    assert code == 0, "\n".join(rep.get("html_tags").hits)
+    assert rep.get("html_tags").count == 0
+
+
+def test_placeholder_hits_are_grouped_by_tag(corpus_dir):
+    """44 hits of `<object>` must read as one line, not forty-four."""
+    spoil(corpus_dir, "\n" + "\n".join(
+        f"Dialog: '<object> Permissions' number {i}" for i in range(20)) + "\n")
+    _, rep, text = run(corpus_dir)
+    hits = rep.get("html_tags_ambiguous").hits
+    assert len(hits) == 1, hits
+    assert "20 occurrence(s)" in hits[0]
+    assert "`<object>`" in hits[0]
+
+
+def test_real_markup_with_attributes_still_fails_for_those_tags(corpus_dir):
+    """Moving `<object>` to the ambiguous list must not blind the check."""
+    spoil(corpus_dir, '\n<object type="application/x-shockwave" data="x.swf">\n')
+    code, rep, _ = run(corpus_dir)
+    assert code != 0
+    assert rep.get("html_tags").count == 1
+
+
+def test_xml_comments_in_examples_are_not_editorial_comments(corpus_dir):
+    """Pages documenting XML quote comments; the help's own are never in code."""
+    spoil(corpus_dir, "\n```xml\n<!--This is a simple xml example -->\n<a>1</a>\n```\n"
+                      "\n- Comments: `<!-- Comment -->`\n")
+    code, rep, _ = run(corpus_dir)
+    assert code == 0, "\n".join(rep.get("comments").hits)
+    assert rep.get("comments").count == 0
+
+
+def test_paligos_editorial_comment_in_prose_still_fails(corpus_dir):
+    spoil(corpus_dir, "\n<!-- empty footer removed from here -->\n")
+    code, rep, _ = run(corpus_dir)
+    assert code != 0
+    assert rep.get("comments").count == 1
+
+
+def test_asterisk_banner_is_not_malformed_emphasis(corpus_dir):
+    """A CodeMeter log dump quoted in the licensing topics."""
+    spoil(corpus_dir, "\n```\n"
+                      "**************************** CmContainers ****************************\n"
+                      "```\n")
+    code, rep, _ = run(corpus_dir)
+    assert code == 0
+    assert rep.get("emphasis").count == 0
+
+
+def test_asterisk_banner_outside_code_is_also_tolerated(corpus_dir):
+    spoil(corpus_dir, "\n******************************** CmContainers "
+                      "**************************************\n")
+    code, rep, _ = run(corpus_dir)
+    assert code == 0, "\n".join(rep.get("emphasis").hits)
+
+
+def test_broken_bold_is_still_malformed_emphasis(corpus_dir):
+    spoil(corpus_dir, "\n**Button: **Update CODESYS****\n")
+    code, rep, _ = run(corpus_dir)
+    assert code != 0
+    assert rep.get("emphasis").count == 1
+
+
+def test_entities_from_a_double_encoded_source_are_not_failures(corpus_dir):
+    """`&amp;lt;` in the source means the help page itself displays `&lt;`."""
+    path = corpus_dir / verify_corpus.MANIFEST_NAME
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["pages"][0]["double_encoded"] = True
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    spoil(corpus_dir, "\nLesser than: &lt; Greater than: &gt; And: &amp;\n")
+    code, rep, text = run(corpus_dir)
+    assert code == 0
+    assert rep.get("entities").count == 0
+    assert "double-encoded" in rep.get("entities").note
+    assert "double-encoded" in text
+
+
+def test_entities_on_a_normal_page_still_fail(corpus_dir):
+    spoil(corpus_dir, "\nA value &lt;= B\n")
+    code, rep, _ = run(corpus_dir)
+    assert code != 0
+    assert rep.get("entities").count == 1
+
+
 def test_fence_inside_an_admonition_is_balanced(corpus_dir):
     spoil(corpus_dir, "\n> **Tip**\n>\n> ```st\n> a := 1;\n> ```\n")
     code, rep, _ = run(corpus_dir)

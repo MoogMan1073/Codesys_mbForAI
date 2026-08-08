@@ -20,9 +20,12 @@ fonts/
 Help/
 help/
 
-# ... except the checked-in fixtures, which are the test corpus.
+# ... except the checked-in fixtures, which are the test corpus (the CODESYS
+# pages, and the other-toolchain pages seed/ uses).
 !fixtures/
 !fixtures/**
+!seed/fixtures/
+!seed/fixtures/**
 
 # Python
 __pycache__/
@@ -39,3 +42,7 @@ env/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# seed/ ships fixtures for other toolchains; profiler output is not committed
+HELP_PROFILE.md
+profile.json

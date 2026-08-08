@@ -204,6 +204,15 @@ ADMONITIONS = ("note", "tip", "warning", "caution", "important", "attention")
 CRUMB_SEP = " › "   # ' > '
 META_SEP = " · "    # ' . '
 
+#: a version string, as opposed to whatever else the keywords meta may hold
+VERSION_LOOKS_REAL_RE = re.compile(r"^[Vv]?\d+(\.\d+)*[a-zA-Z0-9.\s]*$")
+
+#: An entity in the *source* means the page was authored double-encoded
+#: (`&amp;lt;`), so the help itself displays "&lt;" and reproducing it is correct.
+#: Recorded per page so the verifier can tell that apart from a decoding failure.
+DOUBLE_ENCODED_RE = re.compile(
+    r"&(?:amp|#0*38|#[xX]0*26);(?:lt|gt|amp|quot|apos|nbsp|#\d+|#[xX][0-9a-fA-F]+);")
+
 # wrappers that carry no content of their own
 DROP_CLASSES = {
     "section-toc", "section-toc-title", "glossary-definitions", "footer-content",
@@ -937,10 +946,15 @@ def convert_page(html: str, rel_path: str, ctx: Ctx) -> dict:
         crumbs = [squash(li.get_text()).strip() for li in bc.find_all("li")]
         crumbs = [c for c in crumbs if c]
 
+    # The keywords meta usually holds the component version, but not always -
+    # searchresult_toplevel is not a version, and recording it as one puts a
+    # nonsense string in the provenance header and in the report's version range.
     version = ""
     kw = soup.find("meta", attrs={"name": "keywords"})
     if kw and kw.get("content"):
-        version = kw["content"].strip()
+        candidate = kw["content"].strip()
+        if VERSION_LOOKS_REAL_RE.match(candidate):
+            version = candidate
 
     permalink = ""
     sec = content.find(attrs={"data-permalink": True})
@@ -984,6 +998,7 @@ def convert_page(html: str, rel_path: str, ctx: Ctx) -> dict:
     return {
         "markdown": markdown,
         "title": title,
+        "double_encoded": bool(DOUBLE_ENCODED_RE.search(html)),
         "crumbs": crumbs,
         "version": version,
         "permalink": permalink or src,
@@ -1059,9 +1074,11 @@ def top_section(rel: str) -> str:
     tokens = [t for t in stem.lstrip("_").split("_") if t]
     if not tokens:
         return "(other)"
-    if len(tokens) == 1 and "-" in tokens[0]:
-        return "(other)"                    # uuid-ish reused-publication pages
     key = tokens[0]
+    if not re.match(r"^[a-z][a-z0-9]*$", key, re.I):
+        # '1064796-1858041-_codesys-…' - a reused-publication page whose name is
+        # an id, not an area. One bucket for all of them beats one bucket each.
+        return "(other)"
     if len(key) <= 1 and len(tokens) > 1:   # 'f_uml_ref_…' -> 'f_uml'
         key = f"{key}_{tokens[1]}"
     return key
@@ -1194,6 +1211,7 @@ def convert_tree(src: Path, dst: Path, files=None, table_mode="auto", keep_image
             "block_tables": page["block_tables"],
             "text_chars": page["text_chars"],
             "md_chars": page["md_chars"],
+            "double_encoded": page["double_encoded"],
         })
         if progress:
             progress(i, total, rel)
